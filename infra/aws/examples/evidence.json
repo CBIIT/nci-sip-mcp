@@ -1,0 +1,42 @@
+{
+  "inputs": "b3bcceb8f6f0342eba673af34fdef00fa7fe90b5a0910c88ec7617f88d6bbbc2",
+  "release": "37ef45002b309899a9e4070dd9bea33cbf82299577253710beeb906d48828586",
+  "passRoles": {
+    "Deployer": {"cloudformation.amazonaws.com": ["example-stg-ServiceCfn"]},
+    "ServiceCfn": {"ecs-tasks.amazonaws.com": ["example-stg-Execution","example-stg-Reader"]}
+  },
+  "issuedBy": "111111111111", "observed": "2026-12-29T14:00:00Z", "expires": "2026-12-29T18:00:00Z",
+  "caller": "arn:aws:sts::000000000000:assumed-role/example-stg-Preflight/session",
+  "region": "us-east-1", "vpc": "vpc-0123456789abcdef0",
+  "sharedWith": "000000000000",
+  "subnets": [
+    {"id":"subnet-aaaaaaaaaaaaaaaaa","vpc":"vpc-0123456789abcdef0","zone":"use1-az1","prefix":26,"free":24,"public":false,"routes":["local","vpce-aaaaaaaa"]},
+    {"id":"subnet-bbbbbbbbbbbbbbbbb","vpc":"vpc-0123456789abcdef0","zone":"use1-az2","prefix":27,"free":13,"public":false,"routes":null}
+  ],
+  "mainRoutes": ["local","vpce-aaaaaaaa"],
+  "groupOwner": "000000000000",
+  "groups": {"alb":"sg-aaaaaaaaaaaaaaaaa","task":"sg-bbbbbbbbbbbbbbbbb"},
+  "rules": [
+    ["192.0.2.0/26","sg-aaaaaaaaaaaaaaaaa",443],
+    ["sg-aaaaaaaaaaaaaaaaa","sg-bbbbbbbbbbbbbbbbb",8443],
+    ["sg-bbbbbbbbbbbbbbbbb","sg-ccccccccccccccccc",443],
+    ["sg-bbbbbbbbbbbbbbbbb","pl-aaaaaaaa",443]
+  ],
+  "certificate": "arn:aws:acm:us-east-1:000000000000:certificate/11111111-2222-3333-4444-555555555555",
+  "coveredHost": "mcp.stage.example.test",
+  "boundary": "arn:aws:iam::000000000000:policy/ExampleBoundary",
+  "deliveryBucket": "example-stage-audit-000000000000",
+  "keyIds": {
+    "alias/demo-assets": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+    "alias/demo-logs": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+    "alias/demo-secrets": "cccccccc-cccc-cccc-cccc-cccccccccccc"
+  },
+  "profile": "example-v3",
+  "roles": ["AWSServiceRoleForECS","AWSServiceRoleForElasticLoadBalancing","example-stg-ServiceCfn","example-stg-Preflight","example-stg-Deployer"],
+  "approved": {
+    "privateRouting": true, "groupVpc": true, "postTranslation": true, "restrictedPassRole": true,
+    "noNetworkWrites": true, "noSelfGrants": true, "noCadsrAccess": true,
+    "logDelivery": true, "activeKeys": true, "approvedArtifacts": true,
+    "liveEgressClosed": true, "identityAndFixtures": true, "alertDelivery": true
+  }
+}

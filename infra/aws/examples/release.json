@@ -1,0 +1,16 @@
+{
+  "images": {
+    "initialize": "initialize@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "mcp": "governed@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "gateway": "gateway@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+  },
+  "bucket": "example-assets-000000000000",
+  "index": {"key":"release/index.tar","version":"demo1","sha256":"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"},
+  "model": {"key":"release/model.tar","version":"demo2","sha256":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"},
+  "modelName": "example/model",
+  "predecessor": "previous-secured",
+  "retained": true,
+  "scanAndAttestation": true,
+  "stageSeconds": 90,
+  "scratchGiB": 32
+}

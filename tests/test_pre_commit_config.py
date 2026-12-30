@@ -10,6 +10,8 @@ from tempfile import TemporaryDirectory
 
 import yaml
 
+from fakes import workflow_yaml
+
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / ".pre-commit-config.yaml"
 CI = ROOT / ".github" / "workflows" / "ci.yml"
@@ -247,22 +249,67 @@ class CommitHookTest(unittest.TestCase):
 
 
 class PullRequestCheckTest(unittest.TestCase):
-    def test_ci_runs_commit_hooks_and_http_fixtures_in_their_own_jobs(self):
+    def test_ci_runs_hooks_and_http_fixtures_independently_of_aws(self):
         workflow = yaml.safe_load(CI.read_text())
+        http_step = "Run every applicable remote fixture case and report required skips"
         for job, expected in (
-            ("quality", {"run": "pdm run pre-commit run --all-files --show-diff-on-failure"}),
+            (
+                "quality",
+                [
+                    {"run": "pdm run pre-commit run --all-files --show-diff-on-failure"},
+                ],
+            ),
             (
                 "acceptance-http",
-                {
-                    "name": "Run every applicable remote fixture case and report required skips",
-                    "run": "pdm run acceptance-http",
-                },
+                [{"name": http_step, "run": "pdm run acceptance-http"}],
             ),
         ):
             with self.subTest(job=job):
                 configured = workflow["jobs"][job]
                 self.assertIsNone(configured.get("if"))
                 self.assertIsNone(configured.get("continue-on-error"))
-                self.assertEqual(
-                    [step for step in configured["steps"] if "run" in step], [expected]
-                )
+                self.assertEqual([step for step in configured["steps"] if "run" in step], expected)
+
+    def test_selected_aws_checks_run_on_pr_and_dispatch_outside_main_release_ci(self):
+        jobs = workflow_yaml(CI.read_text())["jobs"]
+        selection = {
+            "needs": ["changes"],
+            "if": "github.event_name != 'push' && needs.changes.outputs.aws != 'false'",
+        }
+        self.assertEqual(
+            jobs.get("aws-audit"),
+            selection | {"uses": "$/.github/workflows/aws-audit.yml"},
+        )
+        self.assertEqual(
+            jobs.get("aws-test"),
+            selection
+            | {
+                "name": "AWS offline tests",
+                "runs-on": "ubuntu-24.04",
+                "timeout-minutes": 10,
+                "steps": [
+                    {"uses": "actions/checkout@PIN", "with": {"persist-credentials": False}},
+                    {"uses": "$/.github/actions/setup", "with": {"bootstrap-only": "true"}},
+                    {
+                        "uses": "actions/setup-node@PIN",
+                        "with": {"node-version": "24", "package-manager-cache": False},
+                    },
+                    {
+                        "uses": "actions/cache@PIN",
+                        "with": {
+                            "path": "~/.cache/pdm",
+                            "key": (
+                                "pdm-aws-${{ runner.os }}-${{ runner.arch }}-"
+                                "${{ hashFiles('infra/aws/pdm.lock') }}"
+                            ),
+                        },
+                    },
+                    {
+                        "name": "Check the independent AWS project offline",
+                        "working-directory": "infra/aws",
+                        "env": {"PDM_IGNORE_ACTIVE_VENV": "1", "AWS_EC2_METADATA_DISABLED": "true"},
+                        "run": "pdm lock --check\npdm sync -G test\npdm run test\n",
+                    },
+                ],
+            },
+        )

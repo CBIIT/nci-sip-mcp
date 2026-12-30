@@ -344,9 +344,14 @@ class ReleaseWorkflowTest(unittest.TestCase):
 
     def test_setup_composite_isolates_release_installation_and_cache(self):
         setup = workflow_yaml((ROOT / ".github/actions/setup/action.yml").read_text())
+        project = "inputs.release-only != 'true' && inputs.bootstrap-only != 'true'"
         self.assertEqual(
             setup["inputs"],
             {
+                "bootstrap-only": {
+                    "description": "Set up Python and verified PDM without the root environment",
+                    "default": "false",
+                },
                 "release-only": {
                     "description": "Install only locked release tooling, without the project",
                     "default": "false",
@@ -400,13 +405,13 @@ class ReleaseWorkflowTest(unittest.TestCase):
                     },
                     {
                         "name": "Locate PDM caches",
-                        "if": "inputs.release-only != 'true'",
+                        "if": project,
                         "id": "pdm-paths",
                         "shell": "bash",
                         "run": CACHE_PATHS_RUN,
                     },
                     {
-                        "if": "inputs.release-only != 'true'",
+                        "if": project,
                         "uses": "actions/cache@PIN",
                         "with": {
                             "path": (
@@ -423,7 +428,7 @@ class ReleaseWorkflowTest(unittest.TestCase):
                         },
                     },
                     {
-                        "if": "inputs.release-only != 'true'",
+                        "if": project,
                         "run": (
                             "pdm lock --check\n"
                             "pdm sync --no-default --no-self -G build "
@@ -437,7 +442,7 @@ class ReleaseWorkflowTest(unittest.TestCase):
                     },
                     {
                         "name": "Install locked workflow linter",
-                        "if": "inputs.release-only != 'true' && inputs.workflow-lint == 'true'",
+                        "if": project + " && inputs.workflow-lint == 'true'",
                         "run": (
                             "pdm --no-cache sync --no-default --no-self -G workflow-lint "
                             "--without server --without index --no-isolation"
