@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable
 from dataclasses import replace
-from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -14,20 +13,20 @@ from terminology_semantic_index.catalog import Embedding, Manifest
 from terminology_semantic_index.engine import SemanticIndex
 from terminology_semantic_index.ingest import (
     DuplicateKeyError,
-    IngestError,
-    SourcePage,
     SourceRecord,
     SourceRelease,
-    reconcile_pages,
 )
 from terminology_semantic_index.profile import Profile, TextKind, TextPolicy
 from terminology_semantic_index.results import BuildStatus
 from terminology_semantic_index.words import is_blank, is_storable
 
+from . import release_archive
 from .audit import emit
+from .config import EVS_FTP_VARIABLE
 from .context import Context
 from .errors import PlatformError
-from .evs import EVSClient, EVSResponseError, normalize_concept, object_list, verify_concept_flags
+from .evs import EVSResponseError, normalize_concept, object_list, verify_concept_flags
+from .http_client import HttpClient
 from .index_adapter import (
     STATUS_ATTRIBUTE,
     manifest_record,
@@ -131,33 +130,83 @@ def refuse_sample_beside_production(context: Context) -> None:
             )
 
 
-def full_build(context: Context, release: ReleaseContext) -> tuple[Manifest, int]:
-    """Reconcile a pinned download before opening operator storage.
+def archive_build(
+    context: Context, release: str, expected_sha256: str | None
+) -> tuple[Manifest, release_archive.Origin, int]:
+    """Build the named release from its stated OWL archive, without activating it.
 
-    Returns the build and how many evidence lists EVS sent as null. They count as empty, so the
-    number shows a gap that the texts of the build cannot.
+    Returns the build, where its records came from, and how many concepts the file marks
+    `owl:deprecated` without the retired status, which stay active (#1475 rule b).
     """
-    identity = source_release(release)
-    null_lists = 0
-
-    def read_page(cursor: str | None) -> SourcePage:
-        nonlocal null_lists
-        page, found = _source_page(context.evs, release, identity, cursor)
-        null_lists += found
-        return page
-
-    try:
-        with reconcile_pages(
-            identity, read_page, progress=partial(_progress, release.version)
-        ) as records:
+    archive, origin = release_archive.download(_archive_client(context), release, expected_sha256)
+    with archive:
+        declared = release_archive.header(archive)
+        if declared.version != release:
+            raise PlatformError(
+                "release_mismatch",
+                f"The archive requested as NCIt release {release} declares release "
+                f"{declared.version}, which does not match. Nothing was imported and the working "
+                "index is unchanged.",
+                requested=release,
+                declared=declared.version,
+            )
+        identity = SourceRelease("ncit", release, declared.date)
+        deprecated = [0]
+        records = (
+            _file_record(raw, identity, origin, deprecated)
+            for raw in release_archive.concepts(archive, declared)
+        )
+        try:
             built = open_index(context).build(records, [identity], PROFILE, kind="production")
-            return built, null_lists
-    except DuplicateKeyError:
-        raise EVSResponseError(
-            "EVS index pages contain a duplicate code and omit content; retry the build"
-        ) from None
-    except IngestError as error:
-        raise EVSResponseError(f"EVS {error}") from None
+        except DuplicateKeyError:
+            raise PlatformError(
+                "upstream_unavailable",
+                f"The archive of NCIt release {release} lists a concept twice; nothing imported.",
+                surface="evs",
+            ) from None
+    return built, origin, deprecated[0]
+
+
+def _archive_client(context: Context) -> HttpClient:
+    url = context.settings.evs_ftp_url
+    if not url:
+        raise PlatformError(
+            "invalid_request",
+            f"Set {EVS_FTP_VARIABLE} to the EVS file server or its mirror; fixture mode has no "
+            "default.",
+            parameter=EVS_FTP_VARIABLE,
+        )
+    return HttpClient(
+        url,
+        label="EVS",
+        user_agent=context.evs.http.user_agent,
+        timeout_seconds=context.settings.timeout_seconds,
+        max_attempts=1,
+        retry_backoff_seconds=0,
+        max_response_bytes=release_archive.MAX_ARCHIVE_BYTES,
+        size_bound="MAX_ARCHIVE_BYTES",
+    )
+
+
+def _file_record(
+    raw: release_archive.FileRecord,
+    release: SourceRelease,
+    origin: release_archive.Origin,
+    deprecated: list[int],
+) -> SourceRecord:
+    """A file record with its texts; it imitates no EVS REST reply."""
+    _ncit_key(raw)
+    concept = normalize_concept(raw, release.date, "active_cache")
+    if raw.get("deprecated") and raw["active"]:
+        deprecated[0] += 1
+    found = raw.get("statuses")
+    statuses = tuple(map(str, found)) if isinstance(found, list) else ()
+    return SourceRecord(
+        concept.code,
+        _concept_texts(concept),
+        payload={"retrievedAt": concept.retrieved_at, "raw": raw, "origin": origin.to_dict()},
+        attributes={STATUS_ATTRIBUTE: statuses} if statuses else {},
+    )
 
 
 def _listed_builds(index: SemanticIndex) -> tuple[BuildStatus, ...]:
@@ -304,40 +353,6 @@ def _with_revision(embedding: Embedding, build_id: str) -> Embedding:
             "name the model. Run `index-rebuild` with a provider that reports one."
         )
     return embedding
-
-
-def _progress(release: str, pages: int, concepts: int, total: int) -> None:
-    emit(
-        logger,
-        logging.INFO,
-        "index_download_progress",
-        pages=pages,
-        concepts=concepts,
-        total=total,
-        release=release,
-    )
-
-
-def _source_page(
-    evs: EVSClient, release: ReleaseContext, identity: SourceRelease, cursor: str | None
-) -> tuple[SourcePage, int]:
-    """One page of records, and how many evidence lists EVS sent as null in it."""
-    offset = int(cursor) if cursor is not None else 0
-    total, rows = evs.get_index_page(release, offset)
-    end = offset + len(rows)
-    page = SourcePage(
-        identity,
-        tuple(_source_record(raw, identity) for raw in rows),
-        total,
-        str(end) if end < total else None,
-        expected_count=min(1000, total - offset),
-    )
-    return page, sum(map(_null_lists, rows))
-
-
-def _null_lists(raw: Mapping[str, object]) -> int:
-    fields = ("properties", "definitions", "synonyms")
-    return sum(field in raw and raw[field] is None for field in fields)
 
 
 def _ncit_key(raw: dict[str, object]) -> None:

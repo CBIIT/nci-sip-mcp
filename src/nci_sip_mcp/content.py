@@ -50,6 +50,7 @@ from .models import (
     attribution_of,
     live_provenance,
     release_ref,
+    status_fields,
     upstream_origin,
     utc_now_iso,
     with_attribution,
@@ -94,6 +95,8 @@ def _record(raw: dict[str, Any], provenance: dict[str, Any]) -> dict[str, Any]:
     }
     if raw.get("conceptStatus") not in (None, ""):
         result["status"] = raw["conceptStatus"]
+    else:
+        result |= status_fields(raw)
     if raw.get("leaf") is not None:
         result["leaf"] = raw["leaf"]
     return result

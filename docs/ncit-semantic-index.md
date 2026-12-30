@@ -222,28 +222,32 @@ pdm run hf download cambridgeltl/SapBERT-from-PubMedBERT-fulltext --revision "$R
 NCIt 26.11e and the SapBERT revision named above, with 768 dimensions. If the selected release, model or revision differs, do not start a full
 build under those floors: agree a separately reviewed [full-corpus calibration](retrieval-evaluation.md#calibration-and-ci)
 first. For a
-smoke check only, use the separate sample path instead. `index-build` resolves the configured
-monthly/weekly channel again; it has no arbitrary historical release argument. If the release
-changes between preflight and build, its evaluation must still match the actual pinned candidate.
+smoke check only, use the separate sample path instead. `index-build` takes the release by name
+and reads its stated OWL archive from the EVS file server (`NCI_SIP_EVS_FTP_URL`); it never
+follows the latest alias or asks EVS REST.
 
 With the intended release/model and applicable calibration confirmed, build and list candidates:
 
 ```bash
-pdm run nci-sip-mcp index-build
+pdm run nci-sip-mcp index-build --release 26.11e [--sha256 HEX]
 pdm run nci-sip-mcp index-builds
 ```
 
-The build downloads unfiltered release-pinned EVS search pages of 1000 and reconciles each page's release, unique codes and
-stable total before the first index write. A shifted/incomplete download fails. It then embeds
+The build downloads `archive/<release>_Release/Thesaurus.OWL.zip` in one attempt and checks that the
+reply is a ZIP (the server answers an unknown name with an HTML page), the optional SHA-256, the member
+`Thesaurus.owl`, its size and CRC, and that the file declares the requested release, before the first index
+write. Each class with its axioms becomes one record of what the file states; a duplicate code fails the
+build. `active` is false exactly when a `P310` status is `Retired_Concept`. The archive, member and digest
+are recorded in the build's provenance and in every concept's. It then embeds
 into a `building` snapshot and marks it complete only after all batches succeed. Interrupted
 partial builds never serve or activate; stale work is reaped after checking its builder lease.
 
 A full build is an **inactive production candidate**. Here “production” is the internal build
 classification, not a statement that the server is deployed in production. `index-build`
 automatically evaluates it and returns `buildId`, manifest and evaluation report on success, with
-`nullLists`: how many synonym, definition and property lists EVS sent as null. They count as empty.
-A number above 0 is also logged as `index_null_lists`, because a failed evaluation returns no report:
-`index-build`, `index-rebuild` and `evaluate` then return an error that names the build, and exit with 1.
+`deprecatedWithoutRetiredStatus`: how many concepts the file marks deprecated that stay active. A failed
+evaluation returns no report: `index-build`, `index-rebuild` and `evaluate` then return an error that names
+the build, and exit with 1.
 The report with every question is in `index-builds`, under `evaluation_report` of that build. If the evaluation set
 does not fit the build (another release, model or revision), nothing was measured and there is no report.
 Missing calibration or a failed evaluation must be resolved before activation, not bypassed. A completed candidate can remain inactive after such failure;
@@ -313,9 +317,9 @@ you can build the new index while the old server still answers.
 
 **Before you start**
 
-- **Release:** `index-build` takes the release that EVS serves now, and the shipped evaluation admits only
-  NCIt 26.11e. Run `release-info`. If it names another release, stay on the old version until an evaluation
-  set for that release exists: the new version could build that index but not activate it.
+- **Release:** `index-build --release` names the release, and the shipped evaluation admits only
+  NCIt 26.11e. Build another release only once an evaluation set for it exists: the new version could
+  build that index but not activate it.
 - **Model:** the SapBERT revision named [above](#model-rationale-and-reproducibility-limits). Another revision
   is refused, but only after the build.
 - **Disk:** keep room for the old file and the new one. One full build of 26.11e takes 3.9 GB; it took 4.2 GB
@@ -323,7 +327,8 @@ you can build the new index while the old server still answers.
   build is removed its `-wal` file can take the size of one more. Plan about 16 GB, besides the old file and
   temporary space.
 - **Time and memory:** `index-build` took 47 minutes for 26.11e on an Apple M2 Pro with 16 GB on 24 December
-  2026, with the download and the evaluation, and used up to 2.9 GB of memory. The model was already on disk.
+  2026, with the former EVS REST download and the evaluation, and used up to 2.9 GB of memory; the archive
+  path has not been timed yet. The model was already on disk.
   On the same computer `index-rebuild` took 33 and 36 minutes on 27 December from the stored records, without a
   download; other programs were working during the longer one. Both runs used up to 2.9 GB of memory too.
   An interrupted build starts again from the beginning.
@@ -331,7 +336,7 @@ you can build the new index while the old server still answers.
 **Switch**
 
 1. Leave the old server running. Install the new version in an environment of its own.
-2. With the new version, the data directory and the model settings of the old server, run `index-build`.
+2. With the new version, the data directory and the model settings of the old server, run `index-build --release 26.11e`.
    It evaluates the build. For a developer sample run `index-sample`, which activates at once, and go to step 4.
    Never do that in the data directory of a full index: the new store does not know the old one, so the sample
    would answer for the whole terminology.

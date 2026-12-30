@@ -1,16 +1,18 @@
-import json
+import io
+from dataclasses import replace
+from pathlib import Path
 from unittest.mock import patch
-from urllib.parse import parse_qs, urlsplit
+from zipfile import ZIP_DEFLATED, ZipFile
 
 from index_cases import build_ids, inactive_build, judged
 
-from fakes import captured, concept, records, release, terminology_row
+from fakes import captured, concept, records
 from nci_sip_mcp.context import HashingEmbeddingProvider
 from nci_sip_mcp.errors import correlated
-from nci_sip_mcp.evs import EVSClient, EVSReleaseMismatchError, EVSResponseError
+from nci_sip_mcp.evs import EVSClient
 from nci_sip_mcp.index_adapter import SqliteStore, manifest_record
-from nci_sip_mcp.indexing import SemanticIndex, full_build
-from nci_sip_mcp.invocation import IndexCompatibilityError, IndexEvaluationError, IndexStorageError
+from nci_sip_mcp.indexing import SemanticIndex
+from nci_sip_mcp.invocation import IndexEvaluationError, IndexStorageError
 from nci_sip_mcp.registry import invoke
 from nci_sip_mcp.release import ReleaseContext
 from nci_sip_mcp.traffic_identity import product_user_agent
@@ -18,6 +20,7 @@ from test_evs_client import FakeResponse
 from test_server import ServerFixture
 
 PRODUCTION_SET = "nci_sip_mcp.indexing.production_set"
+EXCERPT = Path(__file__).with_name("fixtures") / "ncit-26.09d-excerpt.owl"
 
 
 class FullBuildTest(ServerFixture):
@@ -31,136 +34,6 @@ class FullBuildTest(ServerFixture):
         )
         self.release = ReleaseContext("ncit", "monthly", "26.06e", None, "ncit_26.06e")
 
-    def build_pages(self, pages):
-        replies = [FakeResponse(json.dumps(page).encode()) for page in pages]
-        with patch("nci_sip_mcp.http_client._open", side_effect=replies) as opened:
-            result, self.null_lists = full_build(self.context, self.release)
-        return result, [call.args[0].full_url for call in opened.call_args_list]
-
-    def test_all_pages_reconcile_before_inactive_build_and_progress_is_aggregated(self):
-        first = [concept(f"C{number}") for number in range(1, 1001)]
-        last = concept("C1001", active=False)
-        with captured() as stream:
-            built, urls = self.build_pages(
-                [
-                    {"total": 1001, "concepts": first},
-                    {"total": 1001, "concepts": [last]},
-                ]
-            )
-        self.assertEqual(built.counts.records, 1001)
-        self.assertEqual(self.context.index.get_active_manifest(), self.active)
-        self.assertEqual(len(urls), 2)
-        self.assertTrue(all("/ncit_26.06e/search?" in url for url in urls))
-        self.assertEqual(
-            [parse_qs(urlsplit(url).query) for url in urls],
-            [
-                {
-                    "include": ["summary,definitions,synonyms,properties"],
-                    "pageSize": ["1000"],
-                    "fromRecord": [offset],
-                }
-                for offset in ("0", "1000")
-            ],
-        )
-        progress = records(stream, "index_download_progress")
-        self.assertEqual([(row["pages"], row["concepts"]) for row in progress], [(2, 1001)])
-        (embedding_progress,) = records(stream, "index_embedding_progress")
-        self.assertEqual(
-            (
-                embedding_progress["build_id"],
-                embedding_progress["concepts"],
-            ),
-            (built.build_id, 1001),
-        )
-        self.assertEqual(built.kind, "production")
-        with self.assertRaisesRegex(IndexEvaluationError, "not passed an evaluation"):
-            self.local_index.activate(built.build_id)
-        self.local_index.evaluate(built.build_id, judged("C1001", last["name"]))
-        self.local_index.activate(built.build_id)
-        self.assertFalse(self.context.index.get_concept_snapshot("C1001")[1].raw["active"])
-
-    def test_shifted_page_duplicate_and_missing_concept_reject_before_database_write(self):
-        first = [concept(f"C{number}") for number in range(1, 1001)]
-        for total, row, reason in (
-            (1001, first[-1], "duplicate"),
-            (1002, concept("C1001"), "total changed"),
-        ):
-            with self.subTest(reason=reason):
-                with self.assertRaisesRegex(EVSResponseError, reason):
-                    self.build_pages(
-                        [{"total": 1001, "concepts": first}, {"total": total, "concepts": [row]}]
-                    )
-                self.assertEqual(build_ids(self.local_index), self.stored)
-
-    def test_invalid_totals_and_page_shapes_leave_active_untouched(self):
-        pages = [
-            {"total": value, "concepts": [concept("C1")]} for value in (None, True, 0, -1, "1")
-        ]
-        pages.extend(
-            [
-                {"total": 0, "concepts": []},
-                {"total": 1},
-                {"total": 1, "concepts": [None]},
-                {"total": 2, "concepts": [concept("C1")]},
-                {"total": 1, "concepts": [concept("C1"), concept("C2")]},
-                {"total": 1, "concepts": [concept("")]},
-                {"total": 1, "concepts": [concept("invalid")]},
-                {"total": 1, "concepts": [concept("C1", " ")]},
-            ]
-        )
-        for page in pages:
-            with self.subTest(page=page), self.assertRaises(EVSResponseError):
-                self.build_pages([page])
-        self.assertEqual(build_ids(self.local_index), self.stored)
-
-    def test_malformed_evidence_in_row_65_leaves_no_build_or_written_rows(self):
-        first = [concept(f"C{number}") for number in range(1, 65)]
-        for field, evidence in (
-            ("synonyms", [{"name": {"text": "not a string"}}]),
-            ("definitions", [{"definition": 42}]),
-            ("synonyms", [None]),
-            ("definitions", [None]),
-            ("synonyms", {}),
-            ("definitions", ""),
-            ("properties", False),
-        ):
-            with self.subTest(field=field), self.assertRaisesRegex(EVSResponseError, field):
-                self.build_pages(
-                    [
-                        {
-                            "total": 65,
-                            "concepts": [*first, concept("C65") | {field: evidence}],
-                        }
-                    ]
-                )
-        self.assertEqual(build_ids(self.local_index), self.stored)
-
-    def test_full_build_preserves_raw_falsy_evidence_but_only_indexes_usable_text(self):
-        ignored = (None, 0, False, [], {})
-        evidence = {
-            "synonyms": [{"name": "Alias"}, *({"name": value} for value in ignored)],
-            "definitions": [{"definition": "Body"}, *({"definition": value} for value in ignored)],
-        }
-        raw = concept("C65", "Preferred") | evidence
-        first = [concept(f"C{number}") for number in range(1, 65)]
-
-        built, _ = self.build_pages([{"total": 65, "concepts": [*first, raw]}])
-        page = self.local_index.search_build(built.build_id, "Preferred", limit=1, mode="lexical")
-
-        self.assertEqual(built.counts.records, 65)
-        # `json.dumps` tells 0 and False apart, which are equal in Python.
-        self.assertEqual(
-            json.dumps(page.hits[0].record.payload["raw"], sort_keys=True),
-            json.dumps(raw, sort_keys=True),
-        )
-        self.assertEqual(built.texts, {"name": 65, "synonym": 1, "definition": 1})
-
-    def test_every_page_requires_pinned_payload_release(self):
-        for raw in (concept("C1", version="old"), concept("C1", version="")):
-            with self.subTest(raw=raw), self.assertRaises(EVSReleaseMismatchError):
-                self.build_pages([{"total": 1, "concepts": [raw]}])
-        self.assertEqual(self.context.index.get_active_manifest(), self.active)
-
     def test_offline_rebuild_and_activation_commands_need_no_upstream(self):
         with patch("nci_sip_mcp.http_client._open", side_effect=AssertionError("offline")):
             result = invoke(self.context, "index_rebuild", self.active.build_id)
@@ -170,66 +43,6 @@ class FullBuildTest(ServerFixture):
             self.assertNotEqual(result["buildId"], self.active.build_id)
             activated = invoke(self.context, "index_activate", result["buildId"])
         self.assertEqual(activated["buildId"], self.context.index.get_active_manifest().build_id)
-
-    def test_full_build_operator_command_selects_release_once_and_does_not_activate(self):
-        replies = [
-            FakeResponse(json.dumps([terminology_row()]).encode()),
-            FakeResponse(json.dumps({"total": 1, "concepts": [concept("C1")]}).encode()),
-        ]
-        with (
-            patch("nci_sip_mcp.http_client._open", side_effect=replies) as opened,
-            patch(
-                PRODUCTION_SET,
-                return_value=judged("C1", "C1"),
-            ),
-        ):
-            result = invoke(self.context, "index_build")
-        self.assertEqual(opened.call_count, 2)
-        self.assertEqual(result["manifest"]["concepts"], 1)
-        self.assertTrue(result["evaluation"]["passed"])
-        self.assertEqual(result["evaluation"]["build_id"], result["buildId"])
-        self.assertEqual(self.context.index.get_active_manifest(), self.active)
-
-    def test_the_build_report_counts_the_lists_that_came_as_null(self):
-        page = {
-            "total": 3,
-            "concepts": [
-                concept("C1", synonyms=None, definitions=None, properties=[]),
-                concept("C2", synonyms=None),
-                concept("C3"),
-            ],
-        }
-        replies = [
-            FakeResponse(json.dumps([terminology_row()]).encode()),
-            FakeResponse(json.dumps(page).encode()),
-        ]
-        with (
-            patch("nci_sip_mcp.http_client._open", side_effect=replies),
-            patch(PRODUCTION_SET, return_value=judged("C1", "C1")),
-        ):
-            result = invoke(self.context, "index_build")
-        self.assertEqual((result["manifest"]["concepts"], result["nullLists"]), (3, 3))
-
-    def test_unmatched_full_build_calibration_names_candidate_and_blocks_activation(self):
-        replies = [
-            FakeResponse(json.dumps([terminology_row()]).encode()),
-            FakeResponse(
-                json.dumps({"total": 1, "concepts": [concept("C1", synonyms=None)]}).encode()
-            ),
-        ]
-        with (
-            patch("nci_sip_mcp.http_client._open", side_effect=replies),
-            captured() as stream,
-        ):
-            result = invoke(self.context, "index_build")
-        (warning,) = records(stream, "index_null_lists")
-        self.assertEqual((warning["level"], warning["lists"]), ("WARNING", 1))
-        candidate = next(b.manifest for b in self.local_index.list_builds() if not b.active)
-        self.assertIn(candidate.build_id, result["error"]["message"])
-        self.assertIn("was not measured for build", result["error"]["message"])
-        with self.assertRaisesRegex(IndexEvaluationError, "not passed an evaluation"):
-            self.local_index.activate(candidate.build_id)
-        self.assertEqual(self.context.index.get_active_manifest(), self.active)
 
     def test_an_activation_names_the_finished_builds_that_it_deletes(self):
         waiting, chosen = (
@@ -253,16 +66,36 @@ class FullBuildTest(ServerFixture):
         self.assertFalse(report["passed"])
         self.assertEqual(report["missing"]["records"], [{"source": "ncit", "key": "C2"}])
 
+    def build_from(self, members, release="26.09d"):
+        archive = io.BytesIO()
+        with ZipFile(archive, "w") as written:
+            for member, content in members.items():
+                written.writestr(member, content, compress_type=ZIP_DEFLATED)
+        self.context.settings = replace(self.settings, evs_ftp_url="https://ftp.invalid/ncit")
+        reply = FakeResponse(archive.getvalue(), {"Content-Type": "application/zip"})
+        with patch("nci_sip_mcp.http_client._open", return_value=reply):
+            return invoke(self.context, "index_build", release=release)
+
+    def test_an_unusable_archive_is_refused_before_any_build(self):
+        owl = EXCERPT.read_bytes()
+        prolog, _, body = owl.partition(b"<rdf:RDF")
+        bomb = b'<!DOCTYPE rdf:RDF [<!ENTITY a "aaaa">]>'
+        cases = (
+            ("document type", {"Thesaurus.owl": prolog + bomb + b"<rdf:RDF" + body}, "upstream"),
+            ("other member", {"Other.owl": owl}, "not_found"),
+            ("extra member", {"Thesaurus.owl": owl, "Other.owl": owl}, "not_found"),
+            ("truncated member", {"Thesaurus.owl": owl[: len(owl) // 2]}, "upstream"),
+        )
+        for name, members, code in cases:
+            with self.subTest(name):
+                result = self.build_from(members)
+                self.assertTrue(result["error"]["code"].startswith(code), result)
+                self.assertEqual(build_ids(self.local_index), self.stored)
+        self.assertEqual(self.context.index.get_active_manifest(), self.active)
+
     def test_a_failed_evaluation_is_an_error_of_the_build_and_of_evaluate(self):
-        replies = [
-            FakeResponse(json.dumps([terminology_row()]).encode()),
-            FakeResponse(json.dumps({"total": 1, "concepts": [concept("C1")]}).encode()),
-        ]
-        with (
-            patch("nci_sip_mcp.http_client._open", side_effect=replies),
-            patch(PRODUCTION_SET, return_value=judged("C2", "Missing")),
-        ):
-            built = invoke(self.context, "index_build")
+        with patch(PRODUCTION_SET, return_value=judged("C2", "Missing", release="26.09d")):
+            built = self.build_from({"Thesaurus.owl": EXCERPT.read_bytes()})
             (candidate,) = build_ids(self.local_index) - {self.active.build_id}
             evaluated = invoke(self.context, "evaluate", build_id=candidate)
         for result in (built, evaluated):
@@ -492,50 +325,6 @@ class SupersededBuildRemovalTest(ServerFixture):
         self.assertEqual(rollback["buildId"], self.active.build_id)
         self.assertEqual(forward["buildId"], self.replacement.build_id)
         self.assertEqual(self.listed(), {self.active.build_id, self.replacement.build_id})
-
-
-class FullBuildInputValidationTest(ServerFixture):
-    def setUp(self):
-        super().setUp()
-        self.context.evs = EVSClient("https://example.invalid", user_agent=product_user_agent())
-
-    def test_downloaded_build_must_match_the_requested_release(self):
-        with (
-            patch.object(
-                self.context.evs,
-                "get_index_page",
-                return_value=(1, [concept("C1", version="wrong")]),
-            ),
-            self.assertRaises(IndexCompatibilityError),
-        ):
-            full_build(self.context, release())
-        self.assertFalse(self.local_index.store.path.exists())
-
-    def test_full_build_refuses_a_concept_without_its_active_flag(self):
-        row = {key: value for key, value in concept("C1").items() if key != "active"}
-        with (
-            patch.object(self.context.evs, "get_index_page", return_value=(1, [row])),
-            self.assertRaisesRegex(EVSResponseError, "boolean active status"),
-        ):
-            full_build(self.context, release())
-        self.assertFalse(self.local_index.store.path.exists())
-
-    def test_full_build_rejects_null_nontext_and_whitespace_names(self):
-        for name in (None, 7, " \t\n "):
-            with (
-                self.subTest(name=name),
-                patch.object(
-                    self.context.evs,
-                    "get_index_page",
-                    return_value=(
-                        1,
-                        [concept("C1", synonyms=[{"name": "Searchable alias"}]) | {"name": name}],
-                    ),
-                ),
-                self.assertRaisesRegex(EVSResponseError, "preferred name"),
-            ):
-                full_build(self.context, release())
-        self.assertFalse(self.local_index.store.path.exists())
 
 
 class SampleRowValidationTest(ServerFixture):

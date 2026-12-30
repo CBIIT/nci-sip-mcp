@@ -151,7 +151,15 @@ concept:
     status:
       content: >-
         The platform's own status value, unchanged, where it publishes one (from EVS:
-        DEFAULT, Header_Concept, Retired_Concept, ...)
+        DEFAULT, Header_Concept, Retired_Concept, ...); absent when an index built from a
+        release archive holds two or more status values for the concept
+      optional: true
+      of: A8.1
+    statuses:
+      content: >-
+        Every status value of an index built from a release archive, in file order without
+        duplicates, when the file gives two or more; status is then absent, since choosing
+        one would be invented
       optional: true
       of: A8.1
     leaf:

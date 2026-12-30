@@ -18,6 +18,7 @@ unaccounted redirect hops or reuse an earlier hop's timeout.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import math
@@ -36,7 +37,7 @@ from functools import partial
 from http import HTTPStatus
 from http.client import HTTPException, HTTPResponse, IncompleteRead
 from ipaddress import IPv6Address
-from typing import TYPE_CHECKING, Any, override
+from typing import TYPE_CHECKING, Any, BinaryIO, override
 from urllib.error import HTTPError, URLError
 from urllib.parse import SplitResult, unquote, urlencode, urljoin, urlsplit
 from urllib.request import (
@@ -382,6 +383,25 @@ def _read_progress(response: Any, limit: int) -> bytes:
         chunks.append(chunk)
         remaining -= len(chunk)
     return b"".join(chunks)
+
+
+def _copy_bounded(response: Any, sink: BinaryIO, limit: int, label: str, bound: str) -> str:
+    """Write the body to `sink`, refusing it past `limit` bytes; return its SHA-256."""
+    digest = hashlib.sha256()
+    written = 0
+    while chunk := response.read1(65536):
+        written += len(chunk)
+        if written > limit:
+            # One chunk past the limit is read, so `reached` is a lower bound.
+            raise UpstreamTooLargeError(
+                f"{label} exceeded {limit} bytes ({bound})",
+                bound=bound,
+                limit=limit,
+                reached=written,
+            )
+        digest.update(chunk)
+        sink.write(chunk)
+    return digest.hexdigest()
 
 
 def _status_reason(status: int) -> str:
@@ -1050,6 +1070,40 @@ class HttpClient:
         """Read an explicitly textual export listing with the same bounds and audit."""
         request = self._request(path, None, headers={"Accept": "text/html"})
         return self._run(request, path, json_response=False)
+
+    def download(self, path: str, sink: BinaryIO, limit: int) -> tuple[str, str]:
+        """Copy one file into `sink` in chunks, at most `limit` bytes; one attempt, no replay.
+
+        Returns the reply's content type and the SHA-256 of what was written. A file is too large
+        to hold in memory, so it bypasses the buffered read and `max_response_bytes`.
+        """
+        request = self._request(path, None, headers={"Accept": "application/zip"})
+        attempt = _Attempt(1)
+        started = time.monotonic()
+        try:
+            self._enter(attempt)
+            with _open(request, self.timeout_seconds) as response:
+                attempt.status = response.status
+                digest = _copy_bounded(
+                    response, sink, limit, f"{self.label} file {path}", self.size_bound
+                )
+                return response.headers.get_content_type(), digest
+        except UpstreamTooLargeError:
+            attempt.failure = "too_large"
+            raise
+        except (HTTPError, HTTPException, OSError) as exc:
+            attempt.failure = _transport_failure(exc)
+            if isinstance(exc, HTTPError):
+                attempt.status = exc.code
+                exc.close()
+        finally:
+            self._record(request, attempt, time.monotonic() - started)
+        raise UpstreamUnavailableError(
+            self._redact(f"{self.label} file {path} could not be read in full"),
+            surface=self.surface,
+            status=attempt.status,
+            attempts=1,
+        )
 
     def post_form(
         self, path: str, fields: Mapping[str, str], *, accept: str, replay_safe: bool = False

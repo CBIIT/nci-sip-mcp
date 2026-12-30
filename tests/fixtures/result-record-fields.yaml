@@ -5,7 +5,7 @@ CodeMapResource: [codeMaps, nextCursor provenance truncation]
 CodeMapsResult: [codeMaps, nextCursor provenance]
 Cohort: [active codes excluded edges truncation provenance, status]
 ConceptBatch: [concepts missing, provenance]
-ConceptResult: [code preferred_name source_vocabulary terminology evidence provenance, active status fallback]
+ConceptResult: [code preferred_name source_vocabulary terminology evidence provenance, active status statuses fallback]
 ConceptSearch: [results totalKnown, nextCursor provenance]
 ContextsResult: [contexts, nextCursor provenance]
 CrosswalkSource: [crosswalk dataElement, ""]
@@ -29,7 +29,7 @@ MapsetStoredValue: [value field provenance source, ""]
 Neighborhood: [nodes truncation edges, provenance paths nextCursor]
 PermissibleValueConcept:
   - code terminology name active provenance permissibleValue derivations
-  - status leaf synonyms definitions properties semanticType
+  - status statuses leaf synonyms definitions properties semanticType
 PermissibleValueIdentity: [dataElement value, ""]
 RegistryItemIdentity: [publicId version longName, ""]
 RelationshipsResult: [relationships, provenance]

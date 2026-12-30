@@ -3,6 +3,7 @@
 import logging
 from collections.abc import Generator, Iterator
 from contextlib import contextmanager, suppress
+from dataclasses import replace
 from pathlib import Path
 from threading import TIMEOUT_MAX, Lock
 
@@ -119,7 +120,14 @@ def _ncit_concept(record: Record, manifest: IndexManifest) -> NcitConcept:
         manifest.release_version,
     ):
         raise IndexIdentityError("The stored EVS payload does not match the NCIt index identity")
-    return normalize_concept(raw, manifest.release_date, "active_cache", retrieved_at)
+    concept = normalize_concept(raw, manifest.release_date, "active_cache", retrieved_at)
+    match record.payload.get("origin"):
+        case {"archive": str(archive), "member": str(member), "sha256": str(digest)}:
+            return replace(concept, origin={"archive": archive, "member": member, "sha256": digest})
+        case None:
+            return concept
+        case _:
+            raise IndexIdentityError("The stored concept names no usable archive")
 
 
 def _search_hit(hit: Hit, manifest: IndexManifest) -> SearchHit:

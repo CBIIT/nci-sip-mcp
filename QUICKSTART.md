@@ -270,6 +270,7 @@ A leading `~` is expanded, and an empty value is rejected. The other settings:
 | `NCI_SIP_EVS_FHIR_BASE_URL` | `https://api-evsrest.nci.nih.gov/fhir/r4` | EVS FHIR endpoint; an operator-set URL must be on the platform that issued the EVS licence key, which is sent to both REST and FHIR |
 | `NCI_SIP_CADSR_BASE_URL` | `https://cadsrapi.cancer.gov/rad` | caDSR REST endpoint. Staging is `https://cadsrapi-stage.cancer.gov/rad` and needs the NIH VPN; when its host name does not resolve, the error suggests checking the VPN |
 | `NCI_SIP_CADSR_FTP_URL` | `https://cadsr.nci.nih.gov/ftp/caDSR_Downloads` | caDSR export (FTP) endpoint |
+| `NCI_SIP_EVS_FTP_URL` | `https://evs.nci.nih.gov/ftp1/NCI_Thesaurus` | Live-mode default; fixture mode has none. EVS file server (or a mirror, `http` or `https`) that `index-build` reads release archives from, under `archive/<release>_Release/Thesaurus.OWL.zip`. Not one of the five endpoints: fixture mode starts without it, and `index-build` is then refused with `invalid_request` naming it |
 | `NCI_SIP_SSIS_SPARQL_URL` | `https://shared.semantics.cancer.gov` | Shared Semantic Infrastructure SPARQL endpoint |
 | `NCI_SIP_RELEASE_CHANNEL` | `monthly` | The default channel for discovery and CLI diagnostics: `monthly` or `weekly`. The release is the one EVS row that is latest and tagged with the channel; with none or several the call fails with a release-not-available error. MCP content tools use the release the caller supplies |
 | `NCI_SIP_EXCLUSION_ROLE_CODES` | `R135,R136,R137,R138,R139,R140,R141,R142` | NCIt exclusion roles, a comma-separated list of codes (`R` and digits); checked against the requested release catalogue on each relationship listing or neighborhood call |
@@ -483,6 +484,8 @@ never truncated; omitted and empty lists retain their meaning.
 | `find_data_elements_for_concept` descendant closure | 1,000 distinct concepts, start included | Counted before any data-element join; above the fixed bound is `bound_exceeded` (`closure_concepts`), not partial content. Exact-code calls do not count closure. Owner-selected work policy, not platform capacity; remeasure closure-check time against the call deadline before changing it ([reason](spec/tools.yaml)) |
 | Entries of any one list or object in tool arguments | 1,000 | Validation reports on every wrong entry, so a small request could use hundreds of times its size in memory. The longest accepted list is 650 codes; remeasure the memory of a refused call before raising it |
 | Nesting of a JSON argument on the command line | 100 levels | Deeper JSON is a usage error (exit code 2). The code that reads the value is recursive and fails at about 1,000 levels; no argument needs more than three. Before raising it, run a command with an argument at the new depth |
+| `index-build` release archive (`MAX_ARCHIVE_BYTES`) | 256 MiB | The 26.09d archive is 45,866,376 bytes; four times that leaves room to grow. A larger reply is `bound_exceeded`. Remeasure when an archive passes 128 MB |
+| `index-build` archive member (`MAX_MEMBER_BYTES`) | 3 GiB | The 26.09d `Thesaurus.owl` is 753,577,794 bytes; the bound stops a member that expands without limit. Remeasure when a member passes 1.5 GB |
 | Codes, ids, releases, versions and terminologies in tool arguments | 256 Unicode code points | `commons` included. They reach upstream paths, answers and audit records; the longest recorded code has 47. Longer text is `invalid_request`. Recheck published codes before lowering it |
 | Name repeated in a refusal | 256 characters, then `…` | Argument, tool and prompt names the caller chose; a request can carry a name of megabytes. The bound of an identifier, and longer than every declared name. Recheck the declared argument paths before lowering it |
 | Resource URI | 2,048 characters | The longest URI of a resource holds two identifiers of 256 characters, each percent-encoded as three. Longer URIs are `invalid_request` before any lookup and are not repeated; under a caller policy, a caller without the grant gets the usual denial instead. Recheck the resource templates before lowering it |
@@ -512,8 +515,16 @@ with the concepts it names. The previous build remains available for rollback.
 Samples use their own data directory; `index-sample` is refused while the directory holds a
 production build being written or already complete, active or not. A production build still downloading
 is not in the store yet. The command does not see an index of an earlier server version.
-`index-sample` and `index-build` reject a concept without a boolean `active` flag
-with `upstream_unavailable`. The active index stays in service.
+`index-sample` rejects a concept without a boolean `active` flag with `upstream_unavailable`.
+The active index stays in service.
+
+`index-build --release 26.12d [--sha256 HEX]` builds all of NCIt from the stated OWL archive of
+that release on the EVS file server (`NCI_SIP_EVS_FTP_URL`), never from the latest alias and
+without EVS REST requests. A name the server does not have is `not_found`; a file declaring another
+release is `release_mismatch`; a digest that differs is `invalid_request`. Nothing is imported
+then. Each concept carries what the file states. `active` is false exactly when a status is
+`Retired_Concept`; a concept with two or more statuses has no `status`, and `statuses` lists them
+all in file order. `deprecatedWithoutRetiredStatus` counts deprecated concepts that stay active.
 `search` only sees what has been indexed; no MCP tool builds the index.
 
 For a full release, follow the [NCIt semantic index guide](docs/ncit-semantic-index.md#build-evaluate-and-activate):
