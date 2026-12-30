@@ -3,8 +3,6 @@
 ## Changes for users
 
 Resource reads now record arguments in the audit log the same way as tool calls.
-The server keeps supplied EVS, caDSR, Shared SI and index clients even when they
-evaluate to false.
 
 ## Upgrade
 
