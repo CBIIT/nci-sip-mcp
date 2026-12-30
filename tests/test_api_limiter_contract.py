@@ -192,7 +192,55 @@ class ApiLimiterContractTest(LimitedApiTestCase):
                     )
                     self.assertEqual(self.wire.offsets(since, "evs"), [0] * 4)
 
+    def test_configured_tool_start_limit_counts_completed_calls_in_the_same_second(self):
+        self.restarted(NCI_SIP_TOOL_STARTS_PER_SECOND="2")
+
+        async def interact(client):
+            return [await client.call_tool("list_terminologies", {}) for _ in range(3)]
+
+        with patch("time.monotonic_ns", return_value=0):
+            first, second, third = self.session(interact)
+
+        self.assertFalse(first.is_error, first.structured_content)
+        self.assertFalse(second.is_error, second.structured_content)
+        self.assertTrue(third.is_error, third.structured_content)
+        error = third.structured_content["error"]
+        self.assertEqual(error["code"], "bound_exceeded")
+        self.assertEqual(
+            error["details"],
+            {"bound": "tool_starts_per_window", "limit": 2, "reached": 2, "windowMs": 1000},
+        )
+
+    def test_configured_process_limit_refuses_even_a_different_api(self):
+        self.restarted(NCI_SIP_MAX_CONCURRENT_CALLS="2", NCI_SIP_API_MAX_CONCURRENT_CALLS="2")
+        _, cadsr = self.calls_during_evs(2)
+        self.assertTrue(cadsr.is_error, cadsr.structured_content)
+        error = cadsr.structured_content["error"]
+        self.assertEqual(error["code"], "bound_exceeded")
+        self.assertEqual(
+            error["details"], {"bound": "concurrent_mcp_calls", "limit": 2, "reached": 2}
+        )
+        self.assertEqual([start.api for start in self.wire.starts], ["evs", "evs"])
+
+    def test_configured_api_limit_refuses_the_third_evs_call_but_not_cadsr(self):
+        self.restarted(NCI_SIP_API_MAX_CONCURRENT_CALLS="2")
+        self.assert_api_limit(2)
+
     def test_the_ninth_running_evs_call_is_refused_while_cadsr_is_admitted(self):
+        self.assert_api_limit(8)
+
+    def assert_api_limit(self, limit):
+        beyond, cadsr = self.calls_during_evs(limit)
+        self.assertFalse(cadsr.is_error, cadsr.structured_content)
+        self.assertTrue(beyond.is_error, beyond.structured_content)
+        error = beyond.structured_content["error"]
+        self.assertEqual(error["code"], "bound_exceeded")
+        self.assertEqual(
+            error["details"], {"bound": "concurrent_api_calls", "limit": limit, "reached": limit}
+        )
+        self.assertEqual([start.api for start in self.wire.starts], ["evs"] * limit + ["cadsr"])
+
+    def calls_during_evs(self, count):
         async def interact(client):
             loop = asyncio.get_running_loop()
             arrived, release = asyncio.Queue(), Event()
@@ -205,29 +253,21 @@ class ApiLimiterContractTest(LimitedApiTestCase):
             async def evs():
                 return await client.call_tool("list_terminologies", {})
 
-            self.wire.script.extend([hold] * 8)
-            running = [asyncio.create_task(evs()) for _ in range(8)]
+            self.wire.script.extend([hold] * count)
+            running = [asyncio.create_task(evs()) for _ in range(count)]
             try:
                 for _ in running:
                     await asyncio.wait_for(arrived.get(), 10)
-                ninth = await asyncio.wait_for(evs(), 6)
+                beyond = await asyncio.wait_for(evs(), 6)
                 cadsr = await client.call_tool("get_data_element", {"publicId": "123"})
             finally:
                 release.set()
                 completed = await asyncio.gather(*running)
-            return ninth, cadsr, completed
+            return beyond, cadsr, completed
 
         since = self.clock.now
-        ninth, cadsr, completed = self.session(interact)
-
-        self.assertFalse(cadsr.is_error, cadsr.structured_content)
-        self.assertTrue(ninth.is_error, ninth.structured_content)
-        error = ninth.structured_content["error"]
-        self.assertEqual(error["code"], "bound_exceeded")
-        self.assertEqual(
-            error["details"], {"bound": "concurrent_api_calls", "limit": 8, "reached": 8}
-        )
-        self.assertEqual([start.api for start in self.wire.starts], ["evs"] * 8 + ["cadsr"])
+        beyond, cadsr, completed = self.session(interact)
         self.assertEqual(self.clock.now, since)
         for result in completed:
             self.assertFalse(result.is_error, result.structured_content)
+        return beyond, cadsr

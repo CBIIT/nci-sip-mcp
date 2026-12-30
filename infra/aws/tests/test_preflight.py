@@ -138,6 +138,25 @@ class PreflightTest(unittest.TestCase):
         )
         self.check("profile.evsStartsPerSecond: missing")
 
+    def test_preflight_accepts_only_in_range_profile_limits(self):
+        example = json.loads((self.folder / "profile.json").read_bytes())
+        for field, low, high, other in (
+            ("maxConcurrentCalls", 1, 40, {"apiMaxConcurrentCalls": 1}),
+            ("httpMaxSessionsPerPrincipal", 1, 100, {}),
+            ("toolStartsPerSecond", 1, 10_000, {}),
+            ("apiMinPauseSeconds", 1, 10, {}),
+            ("apiMaxPauseSeconds", 3, 3600, {"apiMinPauseSeconds": 3}),
+            ("apiMaxConcurrentCalls", 1, 16, {"maxConcurrentCalls": 16}),
+        ):
+            for value in (low, high, low - 1, high + 1):
+                with self.subTest(field=field, value=value):
+                    raw = json.dumps(example | other | {field: value})
+                    if value in (low, high):
+                        self.assertEqual(getattr(Profile.model_validate_json(raw), field), value)
+                    else:
+                        with self.assertRaises(ValidationError):
+                            Profile.model_validate_json(raw)
+
     def test_profile_requires_positive_integer_rates_for_each_upstream(self):
         example = json.loads((self.folder / "profile.json").read_bytes())
         valid = example | dict.fromkeys(RATE_FIELDS, 1)

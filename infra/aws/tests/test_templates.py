@@ -13,6 +13,7 @@ import aws_cdk as cdk
 import pytest
 from aws_cdk.assertions import Template
 from cfnlint.api import lint
+from workload import Release, task
 
 NOW = datetime.fromisoformat("2026-12-29T15:00:00Z")
 ALERTS = "arn:aws:sns:us-east-1:000000000000:example-alerts"
@@ -385,6 +386,39 @@ class TemplatesTest(unittest.TestCase):
                     ),
                 },
             },
+        )
+
+    def test_optional_profile_limits_are_emitted_in_the_mcp_task_environment(self):
+        folder = Path("examples")
+        tier, profile, evidence = app.preflight(folder, NOW)
+        release = Release.read(folder, "release", evidence.release)
+        limits = {
+            "apiMaxConcurrentCalls": 3,
+            "httpMaxSessionsPerPrincipal": 7,
+            "maxConcurrentCalls": 14,
+            "toolStartsPerSecond": 350,
+            "apiMinPauseSeconds": 5,
+            "apiMaxPauseSeconds": 240,
+        }
+        # Preflight owns JSON validation. Exercise task synthesis independently of it.
+        configured = profile.model_copy(update=limits)
+        with TemporaryDirectory() as out:
+            root = cdk.App(outdir=out, auto_synth=False, analytics_reporting=False)
+            stack = cdk.Stack(root, "Configured", synthesizer=cdk.LegacyStackSynthesizer())
+            task(stack, tier, configured, evidence, release)
+            resources = Template.from_stack(stack).to_json()["Resources"]
+        _, mcp, _ = resources["Task"]["Properties"]["ContainerDefinitions"]
+        self.assertCountEqual(
+            mcp["Environment"],
+            [
+                *self.mcp_environment(),
+                {"Name": "NCI_SIP_API_MAX_CONCURRENT_CALLS", "Value": "3"},
+                {"Name": "NCI_SIP_HTTP_MAX_SESSIONS_PER_PRINCIPAL", "Value": "7"},
+                {"Name": "NCI_SIP_MAX_CONCURRENT_CALLS", "Value": "14"},
+                {"Name": "NCI_SIP_TOOL_STARTS_PER_SECOND", "Value": "350"},
+                {"Name": "NCI_SIP_API_MIN_PAUSE_SECONDS", "Value": "5"},
+                {"Name": "NCI_SIP_API_MAX_PAUSE_SECONDS", "Value": "240"},
+            ],
         )
 
     def test_synthesized_mcp_environment_passes_required_server_rate_validation(self):

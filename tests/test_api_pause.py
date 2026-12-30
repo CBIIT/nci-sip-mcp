@@ -76,6 +76,59 @@ class PausedApiTestCase(LimitedApiTestCase):
 
 
 class PauseTest(PausedApiTestCase):
+    def test_configured_minimum_sets_the_bare_pause_and_longest_in_call_retry(self):
+        with self.subTest(advice=None):
+            self.restarted(**ONCE, NCI_SIP_API_MIN_PAUSE_SECONDS="5")
+            self.fail_once(refused(429))
+            self.advance_pause(5)
+
+        for advice, starts in (("5", [0, 5]), ("6", [0])):
+            with self.subTest(advice=advice), deadline_scope(20):
+                self.restarted(NCI_SIP_API_MIN_PAUSE_SECONDS="5", NCI_SIP_EVS_MAX_ATTEMPTS="2")
+                now = self.start_recording()
+                self.wire.script.append(refused(429, advice))
+                answer = call("read", self.read)
+                self.assertEqual(self.wire.offsets(now), starts)
+                if advice == "5":
+                    self.assertEqual(answer, {"ok": True})
+                else:
+                    self.assertEqual(answer["error"]["details"]["retryAfter"], "6")
+
+    def test_configured_maximum_cuts_the_shared_pause_not_the_original_advice(self):
+        self.restarted(**ONCE, NCI_SIP_API_MAX_PAUSE_SECONDS="90")
+        now = self.start_recording()
+        self.wire.script.append(refused(503, "300"))
+        error = call("read", self.read)["error"]
+        self.assertEqual(error["details"]["retryAfter"], "300")
+        self.advance_pause(90)
+        self.assertEqual(self.next_start(now), [90])
+
+    def test_api_pause_capped_warns_once_only_for_safe_advice_above_the_maximum(self):
+        warning = {
+            "event": "api_pause_capped",
+            "level": "WARNING",
+            "surface": "evs",
+            "requestedSeconds": 300,
+            "appliedSeconds": 180,
+        }
+        echo = "00000300"
+        for advice, maximum, expected in (
+            ("300", "180", [warning]),
+            ("120", "180", []),
+            ("180", "180", []),
+            (echo, "180", []),
+            ("120", "90", [warning | {"requestedSeconds": 120, "appliedSeconds": 90}]),
+        ):
+            with self.subTest(advice=advice, maximum=maximum), captured() as stream:
+                self.restarted(
+                    **ONCE, NCI_SIP_EVS_LICENSE_KEY=echo, NCI_SIP_API_MAX_PAUSE_SECONDS=maximum
+                )
+                self.fail_once(refused(429, advice))
+                actual = records(stream, "api_pause_capped")
+                for record in actual:
+                    del record["timestamp"], record["correlationId"]
+                self.assertEqual(actual, expected)
+
     def test_only_overload_answers_pause_the_api(self):
         for status, pause in ((429, 2), (503, 2), (504, 2), (500, 0), (502, 0), (404, 0)):
             with self.subTest(status=status):
