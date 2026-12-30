@@ -34,13 +34,11 @@ from .results import CheckedErrorDetails, ErrorResult
 from .server_targets import CALL_TOOL, COMPACT_TOOLS, SEARCH_TOOL, ToolTargets
 from .tool_search import (
     MAX_TOOL_SEARCH_QUERY,
-    SearchSchemaRow,
-    SearchSummaryRow,
     ToolSchemas,
     search_spec,
     validate_tool_query,
 )
-from .validation import validate_entry_counts, validate_input_sizes
+from .validation import SERVER_ANSWER_FIELDS, validate_entry_counts, validate_input_sizes
 
 if TYPE_CHECKING:
     from mcp.server.auth.provider import TokenVerifier
@@ -143,7 +141,8 @@ def create_mcp(
         from mcp.server.mcpserver import MCPServer
         from mcp.server.mcpserver.exceptions import ResourceError
         from mcp.server.session import ServerSession
-        from pydantic import TypeAdapter
+
+        error_detail_properties = _error_details_schema()
     except ImportError as exc:
         raise RuntimeError(
             "The MCP server needs the 'server' extra, which installs mcp>=2,<3. "
@@ -157,9 +156,6 @@ def create_mcp(
     context = context or Context(resolved_settings)
     from .server_permissions import authorization
 
-    error_detail_properties = _drop_titles(TypeAdapter(CheckedErrorDetails).json_schema())[
-        "properties"
-    ]
     protected = authority_resolver is not None or auth is not None
     hidden = secrets(context.settings.evs_license_key, context.settings.cadsr_credential)
     targets = _tool_targets(
@@ -205,8 +201,13 @@ def create_mcp(
     )
 
     def tool_call(spec: ToolSpec, arguments: dict[str, Any]) -> Any:
+        def search_answer() -> dict[str, object]:
+            answer = spec.handler(context, **arguments)
+            _check_answer(spec, answer)
+            return answer
+
         result = (
-            call(SEARCH_TOOL, lambda: spec.handler(context, **arguments))
+            call(SEARCH_TOOL, search_answer)
             if spec is search
             else invoke(context, spec.operation, _check=partial(_check_answer, spec), **arguments)
         )
@@ -359,10 +360,6 @@ def _serve_schemas(mcp: Any, name: str, error_detail_properties: dict[str, objec
     metadata = tool.fn_metadata
     metadata.output_schema = {"title": f"{name} result", **_drop_titles(metadata.output_schema)}
     definitions = metadata.output_schema.get("$defs", {})
-    if name == SEARCH_TOOL:
-        # An open summary row would also accept one stray half of a schema pair.
-        for row in (SearchSummaryRow, SearchSchemaRow):
-            definitions[row.__name__]["additionalProperties"] = False
     # Keep the open details dictionary on Python 3.14 while publishing its closed fields.
     if record := definitions.get("ErrorRecord"):
         record["properties"]["details"]["properties"] = error_detail_properties
@@ -704,8 +701,13 @@ def _answer_adapter(output: Any) -> Any:
     return TypeAdapter(output)
 
 
+@cache
+def _error_details_schema() -> dict[str, object]:
+    return _drop_titles(_answer_adapter(CheckedErrorDetails).json_schema())["properties"]
+
+
 def _check_answer(spec: ToolSpec, result: dict[str, object]) -> None:
-    """Refuse an answer that breaks its published schema: a source sent a field of another type.
+    """Refuse an invalid answer, distinguishing listed server fields from the default error.
 
     Handlers check the fields they work with and pass the others through. Without this check the
     SDK finds the wrong type and answers in plain text, without an error record; a resource
@@ -717,26 +719,48 @@ def _check_answer(spec: ToolSpec, result: dict[str, object]) -> None:
     try:
         _answer_adapter(spec.output).validate_python(result, strict=True)
     except ValidationError as exc:
+        record, path = _wrong_field(exc, result)
+        field = ".".join(map(str, path)) or "the answer"
+        if _server_built(record, path):
+            raise PlatformError(
+                "internal_error",
+                f"The server built an unusable value for {field}. "
+                "Report the field to the service operator.",
+            ) from None
         raise PlatformError(
             "upstream_unavailable",
-            f"A source returned an unusable value for {_wrong_field(exc, result)}. "
+            f"A source returned an unusable value for {field}. "
             "Retry later; if it persists, report the field to the service operator.",
         ) from None
 
 
-def _wrong_field(exc: ValidationError, result: dict[str, object]) -> str:
-    # The answer is a union, so pydantic also lists what each other member would have required.
+type AnswerPath = tuple[str | int, ...]
+
+
+def _server_built(record: str, path: AnswerPath) -> bool:
+    names = [part for part in path if isinstance(part, str)]
+    if not names:
+        return False
+    parent = names[-2] if len(names) > 1 else record
+    return not SERVER_ANSWER_FIELDS.isdisjoint(
+        (names[-1], f"{parent}.{names[-1]}", f"{record}.*", f"{names[0]}.*")
+    )
+
+
+def _wrong_field(exc: ValidationError, result: dict[str, object]) -> tuple[str, AnswerPath]:
+    # Other union arms also report missing fields. Prefer a wrong type when present.
     errors = exc.errors(include_input=False, include_url=False)
     error = next((row for row in errors if row["type"] != "missing"), errors[0])
     location = error["loc"][1:]
+    record = str(error["loc"][0]) if location else ""
     if location and error["type"] == "missing":
-        return ".".join([*_answer_path(result, location[:-1]), str(location[-1])])
-    return ".".join(_answer_path(result, location)) or "the answer"
+        return record, (*_answer_path(result, location[:-1]), location[-1])
+    return record, _answer_path(result, location)
 
 
-def _answer_path(value: object, location: tuple[str | int, ...]) -> list[str]:
+def _answer_path(value: object, location: AnswerPath) -> AnswerPath:
     # Nested unions add branch labels too. Keep only steps a caller can take in the answer.
-    path: list[str] = []
+    path: list[str | int] = []
     for part in location:
         if isinstance(value, dict):
             if part not in value:
@@ -746,8 +770,8 @@ def _answer_path(value: object, location: tuple[str | int, ...]) -> list[str]:
             value = value[part]
         else:
             continue
-        path.append(str(part))
-    return path
+        path.append(part)
+    return tuple(path)
 
 
 def _tool_result(result: Any, text: str) -> Any:

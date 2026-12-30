@@ -1,4 +1,4 @@
-"""Validation and normalization for public service inputs."""
+"""Validation rules and closed sets for the public service."""
 
 from __future__ import annotations
 
@@ -54,6 +54,66 @@ ErrorDetailKey = Literal[
     "currentRelease",
     "missingCodes",
 ]
+
+# Bare names are server-built wherever they occur. Qualify shared names by their
+# enclosing wire key (or answer type at the root). Only whole records use .*.
+SERVER_ANSWER_FIELDS = frozenset(
+    [
+        "ErrorResult.*",
+        "SearchResult.*",
+        "truncation.*",
+        "nextCursor",
+        "correlationId",
+        "warning",
+        "provenance",
+        "provenance.source",
+        "provenance.servedBy",
+        "provenance.retrievedAt",
+        "provenance.sourceUri",
+        "provenance.depth",
+        "provenance.direction",
+        "provenance.polarity",
+        "relationship.kind",
+        "registry.registry",
+        "release.registry",
+        "relationships.kind",
+        "relationships.polarity",
+        "conceptAssociations.role",
+        "results.score",
+        "codeMaps.coverage",
+        "codeMaps.valueLevelBinding",
+        "evidence.coverage",
+        "evidence.valueLevelBinding",
+        "source.crosswalk",
+        "sources.crosswalk",
+        "matches.entity",
+        "permissibleValue.value",
+        "columns.name",
+        "datasets.name",
+        "permissibleValues.conceptTerminology",
+        "edge.sourceTerminology",
+        "edge.targetTerminology",
+        "edges.sourceTerminology",
+        "edges.targetTerminology",
+        "excluded.terminology",
+        "replacements.terminology",
+        "subsets.terminology",
+        "members.terminology",
+        "ResolvedReleaseResult.terminology",
+        "ResolvedReleaseResult.channel",
+        "IndexManifestResult.builtAt",
+        "IndexManifestResult.concepts",
+        "IndexManifestResult.embedding",
+        "ConceptBatch.missing",
+        "HarmonizedDictionary.unmatched",
+        "MapsetEntriesResult.mapsetCode",
+        "RegistryReleaseResult.published",
+        "ReleaseAlignment.intervalDays",
+        "StoredValuesResult.confidence",
+        "UnresolvedPermissibleValueConcept.unresolvedReason",
+        "ValueSetExpansion.total",
+    ]
+)
 
 SearchMode = Literal["hybrid", "bm25", "vector"]
 UnresolvedConceptReason = Literal["compound_code", "missing_source", "non_ncit_source"]

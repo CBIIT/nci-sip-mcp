@@ -11,10 +11,12 @@ Answers are now refused where they silently named the wrong thing:
 
 - A hierarchy link or descendant that names another release than the one asked for is
   `release_mismatch`; one that names another terminology is `upstream_unavailable`.
-- A concept map whose `sourceCode` or `source` names another concept or terminology is
-  `upstream_unavailable`, and one that names another source release is `release_mismatch`. This also
-  applies to stored GDC values. The label `sourceTerminology` is not compared, because EVS writes it
-  in more than one way for the same terminology. A map from another terminology into the concept is left out of its mappings.
+- For an outbound concept map, including one for stored GDC values, the server refuses the answer
+  with `upstream_unavailable` if `source` (not the `sourceTerminology` label) names another
+  terminology or `sourceCode` names another concept, and with `release_mismatch` if
+  `sourceTerminologyVersion` names another release.
+  `get_concept_mappings` leaves out an inbound map from another terminology to the requested
+  concept without refusing the answer.
 - An empty search result for which EVS reports another release is `release_mismatch`, not
   "no results".
 - A data element or form asked for without a version is refused when caDSR marks the answer as

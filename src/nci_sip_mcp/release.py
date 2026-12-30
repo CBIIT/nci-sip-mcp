@@ -81,6 +81,14 @@ def resolve_evs_release(evs: EVSClient, terminology: str, channel: str) -> Relea
     """
 
     rows = evs.get_terminologies(terminology, latest=True, tag=channel)
+    return select_evs_release(rows, terminology, channel)
+
+
+def select_evs_release(
+    rows: list[dict[str, object]], terminology: str, channel: str
+) -> ReleaseContext:
+    """Verify already-fetched channel metadata without requesting the release again."""
+
     requested = f"{terminology} {channel}"
     row = _one_release_row(rows, requested, _next_step(terminology))
     tags = row.get("tags")

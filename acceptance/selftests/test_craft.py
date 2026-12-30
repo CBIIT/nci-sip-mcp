@@ -299,6 +299,23 @@ IDENTITIES = "recorded/ssis-sparql/graph-identities.json"
 BOUNDED_IDENTITIES = "crafted/ssis-sparql/graph-identities-bounded.json"
 
 
+@pytest.mark.parametrize(
+    "name,source",
+    [
+        ("expand", "recorded/evs-fhir/expand-c85492.json"),
+        ("expand-pinned", "crafted/OP-F05/expand-c85492.json"),
+    ],
+)
+def test_member_mismatch_changes_only_the_second_member_version(name, source):
+    original = Recorded(FIXTURES)(source)
+    expected = original["response"]
+    assert expected["body"]["version"] == PINNED
+    expected["body"]["expansion"]["contains"][1]["version"] = MISMATCHED_RELEASE
+    actual = crafted_documents()[f"scenarios/valueset/member-mismatch/{name}.json"]
+    assert actual["request"] == original["request"]
+    assert actual["response"] == expected
+
+
 @pytest.mark.parametrize("file", [IDENTITIES, BOUNDED_IDENTITIES])
 def test_missing_graph_version_changes_only_the_optional_ncit_binding(file):
     recorded = Recorded(FIXTURES)
