@@ -1,14 +1,22 @@
-# Consistent handling of resource reads and supplied clients
-
-## Changes for users
-
-Resource reads now record arguments in the audit log the same way as tool calls.
+# Consistent handling of resource reads, credentials and supplied clients
 
 ## Upgrade
 
-If you set an EVS licence key, use HTTPS for both EVS REST and FHIR. If you set a
-caDSR credential, use HTTPS for the caDSR REST API. Local HTTP endpoints on
-`127.0.0.1`, `[::1]` and `localhost` need no change.
+The server no longer starts if an EVS licence key or a caDSR credential is set together
+with a plain-HTTP base URL for a host other than this machine, for example a container
+name in a compose network. Startup reports `invalid_request` and names the URL setting.
+Change that URL to HTTPS. With an EVS licence key, this applies to both EVS REST and FHIR;
+with a caDSR credential, to the caDSR REST API. Plain HTTP to `127.0.0.1`, `[::1]` and
+`localhost` needs no change.
+
+On protected servers, audit records of resource reads now show fingerprints (SHA-256
+hashes) of the argument names and values instead of plain identifiers such as concept
+codes and releases, as tool calls already do. Update log queries or reports that match
+plain identifiers in resource-read records.
+
+## Changes for users
+
+A program that embeds the server and supplies its own EVS, caDSR, Shared SI or index client now keeps that client.
 
 ## Security
 
