@@ -259,6 +259,7 @@ class CaDSRClient:
             HttpClient,
             label="CADSR",
             starts=ApiStarts(settings.cadsr_starts_per_second),
+            redact_values=secrets(None, credential),
             max_attempts=CADSR_MAX_ATTEMPTS,
             retry_backoff_seconds=CADSR_RETRY_BACKOFF_SECONDS,
             max_response_bytes=CADSR_MAX_RESPONSE_BYTES,
@@ -269,14 +270,12 @@ class CaDSRClient:
             settings.cadsr_base_url,
             timeout_seconds=settings.timeout_seconds,
             credentials=headers,
-            redact_values=secrets(None, credential),
             unresolved_hint=hint,
         )
         self.match_http = transport(
             settings.cadsr_base_url,
             timeout_seconds=settings.match_timeout_seconds,
             credentials=headers,
-            redact_values=secrets(None, credential),
             unresolved_hint=hint,
         )
         self.export_http = transport(

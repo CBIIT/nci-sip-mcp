@@ -1,5 +1,5 @@
 {
-  "inputs": "b3bcceb8f6f0342eba673af34fdef00fa7fe90b5a0910c88ec7617f88d6bbbc2",
+  "inputs": "e682e50cdc9b69530892c8b65036668667ced733c2fc2e21168f9e084236d359",
   "release": "37ef45002b309899a9e4070dd9bea33cbf82299577253710beeb906d48828586",
   "passRoles": {
     "Deployer": {"cloudformation.amazonaws.com": ["example-stg-ServiceCfn"]},
