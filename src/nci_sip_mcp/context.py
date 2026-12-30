@@ -253,19 +253,23 @@ class Context:
         # Renders the label for the clients built below (A6.2b). On the container path the label
         # was already checked at start-up, from the same environment and metadata in one process.
         agent = user_agent(capture_identity())
-        self.cadsr = cadsr or CaDSRClient(settings, user_agent=agent)
-        self.ssis = ssis or SSISClient(settings, user_agent=agent)
-        self.evs = evs or EVSClient(
-            settings.evs_base_url,
-            settings.timeout_seconds,
-            max_attempts=settings.evs_max_attempts,
-            retry_backoff_seconds=settings.evs_retry_backoff_seconds,
-            max_response_bytes=settings.evs_max_response_bytes,
-            license_key=settings.evs_license_key,
-            starts=ApiStarts(settings.evs_starts_per_second),
-            user_agent=agent,
+        self.cadsr = cadsr if cadsr is not None else CaDSRClient(settings, user_agent=agent)
+        self.ssis = ssis if ssis is not None else SSISClient(settings, user_agent=agent)
+        if evs is None:
+            evs = EVSClient(
+                settings.evs_base_url,
+                settings.timeout_seconds,
+                max_attempts=settings.evs_max_attempts,
+                retry_backoff_seconds=settings.evs_retry_backoff_seconds,
+                max_response_bytes=settings.evs_max_response_bytes,
+                license_key=settings.evs_license_key,
+                starts=ApiStarts(settings.evs_starts_per_second),
+                user_agent=agent,
+            )
+        self.evs = evs
+        self.index: IndexPort[EmbeddingProvider] = (
+            index if index is not None else LocalIndexAdapter(settings.data_dir)
         )
-        self.index: IndexPort[EmbeddingProvider] = index or LocalIndexAdapter(settings.data_dir)
         self.fhir = HttpClient(
             settings.evs_fhir_base_url,
             label="EVS_FHIR",

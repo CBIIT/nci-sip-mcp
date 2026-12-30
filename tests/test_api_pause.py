@@ -140,7 +140,10 @@ class PauseTest(PausedApiTestCase):
 
     def test_shared_pause_does_not_count_down_an_echoed_credential(self):
         # Match has a credential; export shares its pause but not its credential.
-        self.restarted(NCI_SIP_CADSR_CREDENTIAL="fixture:00000037")
+        self.restarted(
+            NCI_SIP_CADSR_BASE_URL="https://cadsr.invalid",
+            NCI_SIP_CADSR_CREDENTIAL="fixture:00000037",
+        )
         self.wire.script.append(refused(503, "00000037"))
         with self.assertRaises(UpstreamError):
             self.context.cadsr.match_http.post_json("/x", {})

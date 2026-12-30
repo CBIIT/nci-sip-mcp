@@ -17,6 +17,7 @@ from .bounds import MAX_REPLAYABLE_ATTEMPTS
 from .validation import (
     HTTP_AUTH_MODES,
     HTTP_SESSIONS,
+    LOOPBACK_HOSTS,
     MCP_TOOL_MODES,
     PROFILES,
     RELEASE_CHANNELS,
@@ -173,6 +174,14 @@ def _require_credential(credential: str | None) -> None:
     if not (user and password and credential.isprintable()):
         raise ValueError("NCI_SIP_CADSR_CREDENTIAL must have the form user:password")
     _require_redactable("NCI_SIP_CADSR_CREDENTIAL", password)
+
+
+def _require_credential_url(name: str, value: str) -> None:
+    url = urlsplit(value)
+    if url.scheme != "https" and url.hostname not in LOOPBACK_HOSTS:
+        raise ValueError(
+            f"{BASE_URL_VARIABLES[name]} must use HTTPS with credentials except on loopback"
+        )
 
 
 def _resolve_base_urls(settings: Settings) -> None:
@@ -367,6 +376,11 @@ class Settings:
         _require_role_codes("NCI_SIP_EXCLUSION_ROLE_CODES", self.exclusion_role_codes)
         _require_licence_key(self.evs_license_key)
         _require_credential(self.cadsr_credential)
+        if self.evs_license_key is not None:
+            _require_credential_url("evs_base_url", self.evs_base_url)
+            _require_credential_url("evs_fhir_base_url", self.evs_fhir_base_url)
+        if self.cadsr_credential is not None:
+            _require_credential_url("cadsr_base_url", self.cadsr_base_url)
         _require_seconds("NCI_SIP_TIMEOUT_SECONDS", self.timeout_seconds)
         _require_seconds("NCI_SIP_CALL_DEADLINE_SECONDS", self.call_deadline_seconds)
         _require_seconds("NCI_SIP_MATCH_TIMEOUT_SECONDS", self.match_timeout_seconds)

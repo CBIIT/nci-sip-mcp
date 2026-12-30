@@ -9,13 +9,24 @@ import tempfile
 import threading
 import unittest
 from contextlib import ExitStack, closing, redirect_stderr, redirect_stdout
+from itertools import product
 from pathlib import Path
 from unittest.mock import MagicMock, patch
+from urllib.error import URLError
 
 from index_cases import activate_sample, build_ids, inactive_build, open_test_index
 
 import nci_sip_mcp
-from fakes import FakeEVS, captured, concept, records, release
+from fakes import (
+    FakeEVS,
+    Reply,
+    ServerTestCase,
+    captured,
+    concept,
+    records,
+    release,
+    terminology_row,
+)
 from nci_sip_mcp import cli
 from nci_sip_mcp.cli import build_parser, main
 from nci_sip_mcp.config import Settings
@@ -392,6 +403,79 @@ class MainTest(unittest.TestCase):
         # Only the values EVS sent: no status where it sent none.
         self.assertEqual((active["active"], "status" in active), (True, False))
 
+    def test_a_credential_goes_only_to_https_or_this_machine(self, _):
+        commands = {
+            "evs": (
+                ("lookup", "C3262", "--live-only"),
+                "NCI_SIP_EVS_LICENSE_KEY",
+                "evs-route-test-key",
+            ),
+            "cadsr": (
+                ("get-data-element", "--public-id", "2200604"),
+                "NCI_SIP_CADSR_CREDENTIAL",
+                "operator:cadsr-route-test",
+            ),
+        }
+        # Plain http carries a credential only to a loopback host, as local fakes do.
+        routes = {
+            "http://{api}.example.test": False,
+            "https://{api}.example.test": True,
+            "http://127.0.0.1:8080": True,
+            "http://[::1]:8080": True,
+            "http://localhost:8080": True,
+        }
+        for (api, (argv, variable, secret)), (route, sends) in product(
+            commands.items(), routes.items()
+        ):
+            base, url = f"NCI_SIP_{api.upper()}_BASE_URL", route.format(api=api)
+            sent = []
+
+            def offline(request, timeout, sent=sent):
+                sent.append((request.full_url, dict(request.header_items())))
+                raise URLError("offline")
+
+            with (
+                self.subTest(api=api, route=url),
+                patch("nci_sip_mcp.http_client._open", side_effect=offline),
+            ):
+                code, result, _ = self.run_cli(
+                    *argv, context="real", **{base: url, variable: secret}
+                )
+                self.assertEqual(code, 1, result)
+                if sends:
+                    self.assertTrue(sent and sent[0][0].startswith(url), sent)
+                    headers = sent[0][1]
+                    self.assertIn(
+                        secret if api == "evs" else "Authorization",
+                        [
+                            *headers.values(),
+                            *headers,
+                        ],
+                    )
+                    continue
+                self.assertEqual(sent, [])
+                self.assertEqual(
+                    (result["error"]["code"], result["error"]["details"]["parameter"]),
+                    ("invalid_request", base),
+                )
+
+    def test_an_evs_key_requires_https_for_remote_fhir_even_when_rest_uses_https(self, _):
+        with patch("nci_sip_mcp.http_client._open", side_effect=URLError("offline")) as opened:
+            code, result, _ = self.run_cli(
+                "list-terminologies",
+                context="real",
+                NCI_SIP_EVS_LICENSE_KEY="evs-route-test-key",
+                NCI_SIP_EVS_BASE_URL="https://evs.example.test",
+                NCI_SIP_EVS_FHIR_BASE_URL="http://fhir.example.test",
+            )
+
+        opened.assert_not_called()
+        self.assertEqual(code, 1, result)
+        self.assertEqual(
+            (result["error"]["code"], result["error"]["details"]["parameter"]),
+            ("invalid_request", "NCI_SIP_EVS_FHIR_BASE_URL"),
+        )
+
     def test_one_command_reports_one_correlation_identifier(self, _):
         context = self.fake_context()
         context.evs.errors = {
@@ -690,6 +774,53 @@ class MainTest(unittest.TestCase):
 
         self.assertEqual((code, printed), (1, None))
         self.assertEqual(json.loads(stderr)["error"]["code"], "invalid_request")
+
+
+class ProxyRoutingTest(ServerTestCase):
+    def list_terminologies(self, base_url, proxy_url):
+        # Start with the proxy environment in place before urllib's opener is built.
+        with tempfile.TemporaryDirectory() as data_dir:
+            return subprocess.run(
+                [sys.executable, "-m", "nci_sip_mcp.cli", "list-terminologies"],
+                capture_output=True,
+                text=True,
+                timeout=60,
+                check=False,
+                env={
+                    "PYTHONPATH": str(Path(nci_sip_mcp.__file__).parents[1]),
+                    "NCI_SIP_DATA_DIR": data_dir,
+                    "NCI_SIP_EVS_BASE_URL": base_url,
+                    "NCI_SIP_EVS_LICENSE_KEY": "evs-route-test-key",
+                    "NCI_SIP_EVS_MAX_ATTEMPTS": "1",
+                    "http_proxy": proxy_url,
+                    "HTTP_PROXY": proxy_url,
+                    "https_proxy": proxy_url,
+                    "HTTPS_PROXY": proxy_url,
+                },
+            )
+
+    def test_only_the_loopback_server_receives_the_local_request_and_key(self):
+        server = self.serve(Reply(body=json.dumps([terminology_row()]).encode()))
+        proxy = self.serve()
+
+        process = self.list_terminologies(server.url, proxy.url)
+
+        self.assertEqual(proxy.seen, [])
+        self.assertEqual(
+            [(path, headers.get("x-evsrestapi-license-key")) for path, headers in server.seen],
+            [("/api/v1/metadata/terminologies", "evs-route-test-key")],
+        )
+        self.assertEqual(process.returncode, 0, process.stdout)
+
+    def test_remote_https_still_uses_the_configured_proxy(self):
+        proxy = self.serve(Reply(502))
+
+        process = self.list_terminologies("https://upstream.invalid", proxy.url)
+
+        self.assertEqual([path for path, _ in proxy.seen], ["upstream.invalid:443"])
+        self.assertNotIn("x-evsrestapi-license-key", proxy.seen[0][1])
+        self.assertEqual(process.returncode, 1, process.stdout)
+        self.assertEqual(json.loads(process.stdout)["error"]["code"], "upstream_unavailable")
 
 
 class ProcessTest(unittest.TestCase):

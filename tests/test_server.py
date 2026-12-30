@@ -20,7 +20,7 @@ from itertools import count
 from pathlib import Path
 from threading import Event
 from unittest.mock import patch
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 
 import anyio
 import yaml
@@ -32,6 +32,7 @@ from mcp.shared.exceptions import MCPError
 from fakes import (
     NCIT,
     FakeEVS,
+    FakeIndex,
     FakeSSIS,
     MCPSessionTestCase,
     Reply,
@@ -49,6 +50,7 @@ from fakes import (
 from nci_sip_mcp import indexing
 from nci_sip_mcp.admission import Admission, Slot
 from nci_sip_mcp.audit import JsonFormatter, compact, hashed
+from nci_sip_mcp.cadsr import CaDSRClient
 from nci_sip_mcp.config import Settings
 from nci_sip_mcp.context import Context, HashingEmbeddingProvider
 from nci_sip_mcp.errors import correlated
@@ -358,6 +360,44 @@ class ServerFixture(MCPSessionTestCase):
             raise result
         self.assertEqual(result.contents[0].mime_type, "application/json")
         return json.loads(result.contents[0].text)
+
+
+class SuppliedClientTest(ServerFixture):
+    def test_a_supplied_client_that_evaluates_false_still_answers(self):
+        class EmptyLookingEVS(FakeEVS):
+            def __bool__(self):
+                return False
+
+        evs = EmptyLookingEVS(deepcopy([NEOPLASM]))
+        self.context = Context(
+            self.settings, evs=evs, embedding_provider=HashingEmbeddingProvider()
+        )
+        with patch("nci_sip_mcp.http_client._open", side_effect=URLError("configured")) as opened:
+            is_error, result = self.call("get_concept", code="C3262")
+
+        self.assertEqual((is_error, result.get("code")), (False, "C3262"), result)
+        self.assertTrue(evs.calls)
+        self.assertEqual(opened.call_args_list, [])
+
+    def test_supplied_cadsr_shared_si_and_index_clients_that_evaluate_false_are_kept(self):
+        def false_valued(kind):
+            return type(f"EmptyLooking{kind.__name__}", (kind,), {"__bool__": lambda _: False})
+
+        manifest = self.context.index.get_active_manifest()
+        supplied = {
+            "cadsr": false_valued(CaDSRClient)(self.settings, user_agent=product_user_agent()),
+            "ssis": false_valued(FakeSSIS)(self.settings),
+            "index": false_valued(FakeIndex)(manifest, []),
+        }
+        for name, client in supplied.items():
+            with self.subTest(client=name):
+                context = Context(
+                    self.settings,
+                    evs=self.evs,
+                    embedding_provider=HashingEmbeddingProvider(),
+                    **{name: client},
+                )
+                self.assertIs(getattr(context, name), client)
 
 
 class CompactToolTest(ServerFixture):
@@ -1317,7 +1357,7 @@ class UpstreamFramingTest(ServerFixture, ServerTestCase):
 
 
 class RedirectErrorTest(ServerFixture, ServerTestCase):
-    def upstream(self, origin):
+    def upstream(self, origin, *, credential="fixture-user:fixture-password"):
         self.settings = replace(
             self.settings,
             cadsr_base_url=origin,
@@ -1325,7 +1365,7 @@ class RedirectErrorTest(ServerFixture, ServerTestCase):
             evs_base_url=origin,
             evs_fhir_base_url=origin,
             ssis_sparql_url=origin,
-            cadsr_credential="fixture-user:fixture-password",
+            cadsr_credential=credential,
         )
         self.context = Context(self.settings, embedding_provider=self.context.embedding_provider)
 
@@ -1364,7 +1404,7 @@ class RedirectErrorTest(ServerFixture, ServerTestCase):
         self.assert_redirect_error(result, "cadsr", 307, redirectTarget="different_origin")
 
     def redirect_to(self, origin, location):
-        self.upstream(origin)
+        self.upstream(origin, credential=None)
         headers = Message()
         headers["Location"] = location
 
