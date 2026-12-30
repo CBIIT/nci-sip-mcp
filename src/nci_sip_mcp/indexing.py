@@ -27,7 +27,7 @@ from terminology_semantic_index.words import is_blank, is_storable
 from .audit import emit
 from .context import Context
 from .errors import PlatformError
-from .evs import EVSClient, EVSResponseError, normalize_concept, object_list
+from .evs import EVSClient, EVSResponseError, normalize_concept, object_list, verify_concept_flags
 from .index_adapter import (
     STATUS_ATTRIBUTE,
     manifest_record,
@@ -96,7 +96,7 @@ def index_record(raw: dict[str, Any], release: SourceRelease) -> SourceRecord:
         raise IndexCompatibilityError("Concept payload release did not match the selected release")
     concept = normalize_concept(raw, release.date, "active_cache")
     status = raw.get("conceptStatus")
-    if isinstance(status, str) and not is_storable(status):
+    if status is not None and (not isinstance(status, str) or not is_storable(status)):
         raise EVSResponseError(f"EVS concept {concept.code} has a status that cannot be indexed")
     return SourceRecord(
         concept.code,
@@ -351,6 +351,7 @@ def _ncit_key(raw: dict[str, object]) -> None:
 
 def _source_record(raw: dict[str, Any], release: SourceRelease) -> SourceRecord:
     _ncit_key(raw)
+    verify_concept_flags(raw)
     # Refuse malformed evidence with the field's name, before any storage opens.
     object_list(raw, "properties")
     for field, text_key in (("definitions", "definition"), ("synonyms", "name")):

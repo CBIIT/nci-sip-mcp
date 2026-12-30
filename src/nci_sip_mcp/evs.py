@@ -391,6 +391,13 @@ def _required_text(raw: Mapping[str, object], key: str) -> str:
     return value
 
 
+def verify_concept_flags(raw: Mapping[str, object]) -> None:
+    if not isinstance(raw.get("active"), bool):
+        raise EVSResponseError("EVS returned a concept without its boolean active status")
+    if raw.get("leaf") is not None and not isinstance(raw["leaf"], bool):
+        raise EVSResponseError("EVS returned a concept whose leaf flag is not a boolean")
+
+
 def normalize_concept(
     raw: dict[str, Any],
     release_date: str | None,

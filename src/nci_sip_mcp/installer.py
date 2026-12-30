@@ -835,11 +835,16 @@ def _state_command(
             )
             validate_outcomes(state, actions.step_names)
             current = reverify(state, actions)
-            if current != state:
+            # A blocked check cannot invalidate later steps that status never reached.
+            blocked_early = (
+                len(current.outcomes) < len(state.outcomes)
+                and current.outcomes[-1].status == "blocked"
+            )
+            if current != state and not blocked_early:
                 write_state(args.data_dir, current)
             state = current
     record = current_status(state, actions)
-    unresolved = record["blocked"] or record["failed"] or record["pending"]
+    unresolved = any((record["blocked"], record["failed"], record["pending"]))
     return (1 if unresolved else 0), record
 
 

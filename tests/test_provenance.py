@@ -680,6 +680,7 @@ class ResultShapesTest(ProvenanceTestCase):
         {
             "code",
             "preferred_name",
+            "active",
             "source_vocabulary",
             "terminology",
             "evidence",

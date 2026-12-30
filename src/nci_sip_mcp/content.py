@@ -38,6 +38,7 @@ from .evs import (
     object_list,
     replacements_path,
     search_request,
+    verify_concept_flags,
     verify_maps,
 )
 from .index_errors import IndexIdentityError, NoActiveIndexError
@@ -78,8 +79,7 @@ from .validation import (
 
 
 def _record(raw: dict[str, Any], provenance: dict[str, Any]) -> dict[str, Any]:
-    if not isinstance(raw.get("active"), bool):
-        raise EVSResponseError("EVS returned a concept without its boolean active status")
+    verify_concept_flags(raw)
     if not raw.get("code") or not raw.get("name"):
         raise EVSResponseError("EVS returned a concept without its code or name")
     provenance = with_attribution(provenance, raw, "evs")
@@ -95,14 +95,8 @@ def _record(raw: dict[str, Any], provenance: dict[str, Any]) -> dict[str, Any]:
     if raw.get("conceptStatus") not in (None, ""):
         result["status"] = raw["conceptStatus"]
     if raw.get("leaf") is not None:
-        result["leaf"] = _leaf(raw["leaf"])
+        result["leaf"] = raw["leaf"]
     return result
-
-
-def _leaf(value: Any) -> bool:
-    if not isinstance(value, bool):
-        raise EVSResponseError("EVS returned a concept whose leaf flag is not a boolean")
-    return value
 
 
 def _provenance(provenance: dict[str, Any]) -> dict[str, Any]:

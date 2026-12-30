@@ -42,7 +42,8 @@ components, local transport and domain profile. Version 1 is refused without mig
 uses an fsynced temporary sibling, atomic replacement and a directory fsync.
 
 `status` revalidates recorded stages and continues after verified recovery, stopping at the
-first unresolved stage. It never installs or applies steps; unrecorded stages stay pending.
+first unresolved stage. A blocked check leaves later recorded stages intact for the next
+`status` or `start`. It never installs or applies steps; unrecorded stages stay pending.
 
 Non-restart runs reverify from the beginning; the first stale step and later records are
 discarded. Missing prerequisites are BLOCKED with static corrections. HTTP readiness failures
