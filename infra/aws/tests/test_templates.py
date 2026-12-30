@@ -634,8 +634,9 @@ class TemplatesTest(unittest.TestCase):
                 "NCI_SIP_HTTP_AUTH_FACTORY": "example_auth:integration",
                 "NCI_SIP_HTTP_SESSIONS": "stateless",
                 "NCI_SIP_HTTP_REQUIRE_INDEX": "1",
-                "NCI_SIP_EVS_STARTS_PER_SECOND": "1",
-                "NCI_SIP_CADSR_STARTS_PER_SECOND": "1",
+                # Distinct example rates, so each variable proves it carries its own field.
+                "NCI_SIP_EVS_STARTS_PER_SECOND": "4",
+                "NCI_SIP_CADSR_STARTS_PER_SECOND": "2",
                 "NCI_SIP_SSIS_STARTS_PER_SECOND": "1",
                 "NCI_SIP_EMBEDDING_MODEL": "example/model",
                 "NCI_SIP_UPSTREAM_MODE": "fixture",

@@ -527,3 +527,23 @@ class FullBuildInputValidationTest(ServerFixture):
             ):
                 full_build(self.context, release())
         self.assertFalse(self.local_index.store.path.exists())
+
+
+class SampleRowValidationTest(ServerFixture):
+    def test_a_sample_without_the_active_flag_is_refused_and_the_working_index_keeps_serving(self):
+        # Semantic search pages fail as a whole on a stored concept without its boolean `active`.
+        invoke(self.context, "index_codes", ["C3262"])
+        working = self.context.index.get_active_manifest()
+        query = {"query": "Neoplasm", "mode": "semantic"}
+        del self.evs.concepts["C3262"]["active"]
+
+        refused = invoke(self.context, "index_codes", ["C3262"])
+        is_error, searched = self.call("search_concepts", **query)
+
+        self.assertEqual(refused.get("error", {}).get("code"), "upstream_unavailable", refused)
+        self.assertEqual(self.context.index.get_active_manifest(), working)
+        self.assertFalse(is_error, searched)
+        self.assertEqual(
+            [(hit["concept"]["code"], hit["concept"]["active"]) for hit in searched["results"]],
+            [("C3262", True)],
+        )
