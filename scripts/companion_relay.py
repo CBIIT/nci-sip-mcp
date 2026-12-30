@@ -53,31 +53,24 @@ class Server(socketserver.ThreadingTCPServer):
     allow_reuse_address = True
     daemon_threads = True
 
-    def __init__(self, *arguments: Any) -> None:
-        self._free = threading.BoundedSemaphore(MAX_CONNECTIONS)
-        self._probe = threading.BoundedSemaphore(1)
+    def __init__(self, *arguments: Any, limit: int = MAX_CONNECTIONS) -> None:
+        self._free = threading.BoundedSemaphore(limit)
         super().__init__(*arguments)
 
-    def _slots(self, client_address: tuple[str, int]) -> threading.BoundedSemaphore:
-        # Only the container's own probe connects over its loopback. Published connections
-        # arrive over the bridge, even when a host client asks for /health.
-        return self._probe if client_address[0] == "127.0.0.1" else self._free
-
     def process_request(self, request: Any, client_address: Any) -> None:
-        slots = self._slots(client_address)
-        if not slots.acquire(blocking=False):
+        if not self._free.acquire(blocking=False):
             raise RelayFullError
         try:
             super().process_request(request, client_address)
         except BaseException:
-            slots.release()
+            self._free.release()
             raise
 
     def process_request_thread(self, request: Any, client_address: Any) -> None:
         try:
             super().process_request_thread(request, client_address)
         finally:
-            self._slots(client_address).release()
+            self._free.release()
 
     def handle_error(self, request: Any, client_address: Any) -> None:
         del request, client_address
@@ -91,8 +84,18 @@ class Server(socketserver.ThreadingTCPServer):
 
 def main() -> None:
     exit_on_sigterm()
-    with Server(("0.0.0.0", 8081), Relay) as server, suppress(KeyboardInterrupt):  # noqa: S104
-        server.serve_forever()
+    # A rootless forwarder can present ordinary clients as loopback peers. Reserve
+    # the probe worker by listener instead, without adding another accept thread.
+    with (
+        Server(("0.0.0.0", 8081), Relay) as clients,  # noqa: S104
+        Server(("127.0.0.1", 8082), Relay, limit=1) as probe,
+        suppress(KeyboardInterrupt),
+    ):
+        clients.timeout = probe.timeout = 0
+        while True:
+            ready, _, _ = select.select((clients, probe), (), ())
+            for listener in ready:
+                listener.handle_request()
 
 
 if __name__ == "__main__":

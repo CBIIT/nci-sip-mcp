@@ -63,10 +63,19 @@ class CaDSRContentTest(CaDSRFixture):
 
     def test_question_text_resolves_the_full_item_and_preserves_requested_version(self):
         server = self.serve(
-            reply({"DataElements": [{"publicId": "123", "version": "2"}]}),
+            reply(
+                {
+                    "DataElements": [
+                        {"publicId": "456", "version": "1"},
+                        {"publicId": "123", "version": "2"},
+                    ]
+                }
+            ),
             reply({"DataElement": element()}),
         )
         result = self.call(server, questionText="A & B", version="2.0")
+        self.assertNotIn("error", result)
+        self.assertEqual((result["publicId"], result["version"]), ("123", "2"))
         self.assertEqual(result["dateModified"], "2026-08-25")
         self.assertEqual(parse_qs(urlsplit(server.seen[0][0]).query)["documentText"], ["A & B"])
         self.assertEqual(server.seen[1][0], "/NCIAPI/1.0/api/DataElement/123?version=2.0")
@@ -98,6 +107,21 @@ class CaDSRContentTest(CaDSRFixture):
         self.assertEqual(error["details"]["parameter"], "questionText")
         self.assertIn("use a publicId from: 123, 456", error["message"])
         self.assertEqual(len(server.seen), 1)
+
+    def test_versioned_ambiguity_names_only_qualifying_ids_without_a_detail_read(self):
+        rows = [
+            {"publicId": "123", "version": "2"},
+            {"publicId": "456", "version": "1"},
+            {"publicId": "789", "version": "2.00"},
+        ]
+        server = self.serve(reply({"DataElements": rows}))
+        result = self.call(server, questionText="Shared question", version="2.0")
+        self.assertEqual(len(server.seen), 1)
+        error = result["error"]
+        self.assertEqual(error["code"], "invalid_request")
+        self.assertEqual(error["details"]["parameter"], "questionText")
+        self.assertIn("use a publicId from: 123, 789", error["message"])
+        self.assertNotIn("456", error["message"])
 
     def test_each_selected_section_has_the_spec_shape_and_nested_provenance(self):
         raw = element(
@@ -250,10 +274,27 @@ class CaDSRContentTest(CaDSRFixture):
                 self.assertEqual(result["error"]["code"], "upstream_unavailable")
 
     def test_malformed_question_candidates_are_upstream_failures(self):
-        for row in ({}, {"publicId": "0"}, {"publicId": 123}):
-            with self.subTest(row=row):
-                result = self.call(self.serve(reply({"DataElements": [row]})), questionText="Q")
-                self.assertEqual(result["error"]["code"], "upstream_unavailable")
+        for row in (
+            {},
+            {"publicId": "0"},
+            {"publicId": 123},
+            {"publicId": "456"},
+            {"publicId": "456", "version": None},
+            {"publicId": "456", "version": 2},
+            {"publicId": "456", "version": "bad"},
+            {"publicId": "456", "version": "2e0"},
+        ):
+            for selection in ({}, {"version": "2"}):
+                with self.subTest(row=row, selection=selection):
+                    # A usable match must not conceal a bad row or trigger a detail read.
+                    rows = [{"publicId": "123", "version": "2"}, row] if selection else [row]
+                    server = self.serve(
+                        reply({"DataElements": rows}),
+                        reply({"DataElement": element()}),
+                    )
+                    result = self.call(server, questionText="Q", **selection)
+                    self.assertEqual(len(server.seen), 1)
+                    self.assertEqual(result["error"]["code"], "upstream_unavailable")
 
     def test_a_null_section_is_empty_like_a_missing_one(self):
         for extra in ({}, {"AlternateNames": None}):

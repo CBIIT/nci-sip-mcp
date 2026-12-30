@@ -6,6 +6,7 @@ version, status and include contracts without assuming recorded values.
 """
 
 import json
+import re
 from decimal import Decimal
 from http import HTTPStatus
 
@@ -428,6 +429,61 @@ def test_a_question_text_one_data_element_has_finds_it(tools, recorded):
     assert set(content) - set(OWN) == set()
     assert _own(content) == _own(_element(recorded))
     assert content.get("publicId") == element["publicId"]
+
+
+@pytest.mark.scenario("cadsr/question-versions")
+@pytest.mark.tool("get_data_element")
+@pytest.mark.requirement("get_data_element-2")
+@pytest.mark.parametrize(
+    "selection",
+    [{"questionText": "Earlier question"}, {"questionText": "Shared question", "version": "1"}],
+    ids=["latest-matching", "explicit"],
+)
+def test_question_detail_is_pinned_to_the_matching_version(tools, recorded, upstream, selection):
+    expected = _element(recorded, VERSION_1)
+    assert expected["version"] != _element(recorded)["version"]
+    before = len(upstream.log())
+
+    content = _ok(tools.call("get_data_element", selection))
+
+    assert _own(content) == _own(expected)
+    detail = recorded(VERSION_1)["request"]
+    assert [
+        entry["params"]
+        for entry in upstream.log()[before:]
+        if entry["surface"] == "cadsr" and entry["path"] == detail["path"]
+    ] == [detail["params"]]
+
+
+@pytest.mark.scenario("cadsr/question-versions")
+@pytest.mark.tool("get_data_element")
+@pytest.mark.requirement("get_data_element-2")
+def test_an_existing_version_without_the_question_is_not_a_match(tools, recorded):
+    latest = _element(recorded)["version"]
+    result = tools.call("get_data_element", {"questionText": "Earlier question", "version": latest})
+
+    assert error_code(result) == "not_found", result.content
+
+
+@pytest.mark.tool("get_data_element")
+@pytest.mark.requirement("get_data_element-2")
+def test_question_ambiguity_names_only_ids_matching_the_requested_version(tools, recorded):
+    rows = recorded("recorded/cadsr/question-text-date-of-birth.json")["response"]["body"][
+        "DataElements"
+    ]
+    all_ids = {row["publicId"] for row in rows}
+    eligible = {row["publicId"] for row in rows if Decimal(row["version"]) == 1}
+    assert 1 < len(eligible) < len(all_ids)
+
+    result = tools.call("get_data_element", {"questionText": "Date of birth", "version": "1.0"})
+
+    assert error_code(result) == "invalid_request", result.content
+    error = result.content["error"]
+    # Match whole IDs wherever the server names them, not digits in the correlation ID.
+    named = set(
+        re.findall(r"\b[0-9]+\b", json.dumps(error["message"]) + json.dumps(error.get("details")))
+    )
+    assert named & all_ids == eligible
 
 
 @pytest.mark.tool("get_data_element")

@@ -297,6 +297,7 @@
   then: The tool applies those selections to the retrieved members, keeps source order, and reports a total matching the selected population.
   tests:
     tests/test_evs.py::test_count_and_offset_select_the_members_and_total_counts_them_all: Count and offset select the correct ordered page even when the source ignores them.
+    tests/test_evs.py::test_a_conflicting_member_outside_the_page_refuses_the_whole_expansion: A different release on a member outside the page refuses the entire expansion even when the ValueSet itself matches.
     tests/test_evs.py::test_active_only_leaves_out_the_members_marked_inactive: Active-only removes inactive members and adjusts the total; default and false selections retain them with their status.
 
 - id: neighbourhood
@@ -362,6 +363,9 @@
     tests/test_cadsr.py::test_live_component_citations_match_the_explicit_api_version: Given an independent anonymous API observation, MCP at that explicit version agrees on component identities and derivation codes, sources, explicit primary flags and integer order; mismatches retain both modification dates without retry.
     tests/test_cadsr.py::test_omitted_citation_fields_are_absent_and_explicit_null_stays_null: A crafted omission derived from recorded content keeps each item's missing modification date absent while retaining explicit-null end dates.
     tests/test_cadsr.py::test_a_question_text_one_data_element_has_finds_it: The fixture question Sex of a Person resolves to its unique full data element.
+    tests/test_cadsr.py::test_question_detail_is_pinned_to_the_matching_version: A preferred question selects its matching version, not the latest version of the item. The detail request names that version.
+    tests/test_cadsr.py::test_an_existing_version_without_the_question_is_not_a_match: A version that exists but did not match the question is not found.
+    tests/test_cadsr.py::test_question_ambiguity_names_only_ids_matching_the_requested_version: When several public IDs still match the requested version, the error names only those IDs.
     tests/test_cadsr.py::test_a_question_text_several_have_is_an_invalid_request_naming_them: The fixture question Date of birth produces an ambiguity error naming candidate public identifiers.
     tests/test_cadsr.py::test_a_long_name_lookup_is_unavailable_never_empty: Unsupported lookup by long name reports capability unavailable.
     tests/test_cadsr.py::test_a_question_text_no_data_element_has_is_not_found: Question text with no matching data element reports not found.

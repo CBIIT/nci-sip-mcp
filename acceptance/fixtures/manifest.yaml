@@ -57,6 +57,10 @@ scenarios:
     A crafted distinct-closure counter exceeds the fixed policy by one, before any
     data-element join. Contract boundary evidence, not a historical graph-size recording
   cadsr/omitted-citation-fields: Crafted from recorded 2200604 by omitting each cited item's dateModified; explicit-null endDate retained. Original recording bytes unchanged.
+  cadsr/question-versions: >-
+    Synthetic preferred-question matches for recorded item versions. Earlier question
+    matches only 2200604 version 1, not latest version 4. Shared question also matches
+    version 4 and another public ID at version 2. Detail responses remain recorded.
   ssis/missing-order: >-
     Crafted omission of order from historical role evidence with a synthetic unique-label
     assumption; no primary or order is inferred.
@@ -110,6 +114,9 @@ scenarios:
   valueset/inactive-members: >-
     Two members of value set C85492 are marked inactive (FHIR contains.inactive), in both
     forms of its expansion
+  valueset/member-mismatch: >-
+    Both expansion forms retain the requested ValueSet version. Only the second member,
+    outside a one-item first page, names another release.
   relationships/exclusion-missing: The role catalogue lacks R135, a code of the exclusion set
   upstream/unavailable: >-
     Every upstream request, whatever its surface and path, gets a closed connection, then 503,
@@ -2096,4 +2103,4 @@ record:
 # The fixtures craft.py makes are built in memory when the set loads; this is the digest
 # of what it makes now. `pdm run acceptance-craft` writes it, `--out DIR` writes the
 # fixtures to read (fixtures/README.md).
-crafted: sha256:fa8af38ac9a8ea3ad44fe1ab74ba0c41bdd12a2bc1ea4bfa1331deecd42dca33
+crafted: sha256:66927ccfee98b7efae0bc1fda41218badfa2c708dbefa1221de03ab2319a673a

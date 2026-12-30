@@ -207,10 +207,14 @@ class TraversalProvenance(Provenance):
     evidence: NotRequired[Any]
 
 
-class Untruncated(TypedDict):
-    # Only the complete truncation record is closed; upstream dictionaries stay extensible.
+class ClosedRecord(TypedDict):
+    """A record the server builds whole, so it refuses undeclared keys; upstream ones stay open."""
+
     # Pydantic reads this class attribute; the core package cannot import its ConfigDict.
     __pydantic_config__ = {"extra": "forbid"}  # noqa: RUF012  # pyright: ignore[reportGeneralTypeIssues]
+
+
+class Untruncated(ClosedRecord):
     occurred: Literal[False]
 
 

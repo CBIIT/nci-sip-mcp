@@ -17,7 +17,15 @@ from mcp.client.stdio import StdioServerParameters, stdio_client
 from mcp.shared.exceptions import MCPError
 from mcp.types import METHOD_NOT_FOUND, EmptyResult, SubscribeRequest, SubscribeRequestParams
 
-from fakes import FakeResponse, captured, cde_response, data_element, records, terminology_row
+from fakes import (
+    FakeResponse,
+    captured,
+    cde_response,
+    data_element,
+    field_nodes,
+    records,
+    terminology_row,
+)
 from nci_sip_mcp.cadsr import CaDSRClient
 from nci_sip_mcp.evs import EVSClient
 from nci_sip_mcp.traffic_identity import product_user_agent
@@ -107,18 +115,6 @@ def lengths(node, definitions, path=""):
 
 def maxima(tools):
     return {(tool, path): value for tool, fields in tools.items() for path, value in fields.items()}
-
-
-def field_nodes(node, definitions, path=""):
-    if "$ref" in node:
-        yield from field_nodes(definitions[node["$ref"].split("/")[-1]], definitions, path)
-    yield path, node
-    for branch in node.get("anyOf", []):
-        yield from field_nodes(branch, definitions, path)
-    for name, child in node.get("properties", {}).items():
-        yield from field_nodes(child, definitions, f"{path}.{name}".lstrip("."))
-    if "items" in node:
-        yield from field_nodes(node["items"], definitions, path + "[]")
 
 
 def text_descriptions(schema, fields):

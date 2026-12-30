@@ -14,6 +14,9 @@ Changes until then are development under the plan and need no approval reference
 under construction: the per-tool tests, the protocol gates, the prompts and resources, and the
 fixture set pinned to NCIt 26.09d.
 
+- Review of 29 December 2026 (#1478): fixture-only checks for get_data_element-2 pin
+  question matches to their eligible version and exclude other IDs from ambiguity. X-3
+  now also checks an off-page member conflict with a matching ValueSet. Recordings unchanged.
 - Review of 29 December 2026 (A7.6): a resource URI of more than 2,048 characters is an invalid request, and
   a refusal repeats at most 256 characters of a name the caller chose. No existing check changes.
 - Review of 28 December 2026 (resolve_release): channel is optional and absent for a terminology whose

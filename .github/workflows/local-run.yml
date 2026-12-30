@@ -3,9 +3,9 @@ name: Local run
 # The documented local setup, walked literally through the supported combinations on clean
 # macOS and Linux runners. Each `run:` line is copied from the document that tells a developer
 # to run it, in document order; tests/test_local_run_workflow.py compares them and lists, with a
-# reason each, the few lines that exist only in CI. The runs use the live EVS service as the
-# documents do, so an outage can fail a run; only the
-# acceptance run uses fixtures, as acceptance/README.md says. macOS rows use host processes;
+# reason each, the few lines that exist only in CI. The preparation job checks live EVS once
+# for the monthly release and captures the pinned index sample. Server rows use loopback;
+# acceptance uses its own fixtures, as acceptance/README.md says. macOS rows use host processes;
 # Linux docs and companion rows build and run their selected Compose profiles.
 on:
   push:
@@ -57,15 +57,33 @@ concurrency:
 
 jobs:
   prepare-containers:
-    name: prepare local container contexts
+    name: prepare local run inputs
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    outputs:
+      release: ${{ steps.evs.outputs.release }}
+      reachable: ${{ steps.evs.outputs.reachable }}
+      sample: ${{ steps.sample.outcome }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
       - uses: $/.github/actions/setup
+      - name: Check the shared EVS release (CI only)
+        id: evs
+        run: pdm run python -m scripts.local_run_evs
+      - name: Upload the pinned EVS sample (CI only)
+        id: sample
+        if: steps.evs.outputs.reachable == 'true'
+        # Only index rows require this outcome. Compose still needs its context below.
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: local-evs-sample-${{ github.sha }}
+          path: ${{ runner.temp }}/local-evs-sample/
+          if-no-files-found: error
+          retention-days: 1
       - run: npm ci --prefix docs/site-assets --ignore-scripts
       - run: npm run build --prefix docs/site-assets
       - run: pdm run python -m scripts.companion_context
@@ -93,27 +111,29 @@ jobs:
           - {os: ubuntu-24.04, combination: everything, server: true, index: true, host_docs: false, host_companion: false, compose_docs: true, compose_companion: true, processes: "required-index HTTP, Compose documentation, administration and ingress", ports: "8000,8080,8081"}
           - {os: macos-latest, combination: server, server: true, index: false, host_docs: false, host_companion: false, compose_docs: false, compose_companion: false, processes: "installer stdio, then installer HTTP", ports: "8000"}
           - {os: macos-latest, combination: everything-without-docker, server: true, index: true, host_docs: true, host_companion: true, compose_docs: false, compose_companion: false, processes: "required-index HTTP, host documentation and portal", ports: "8000,8080,8081"}
-    # Step shells get loopback caDSR and Shared SI URLs, not production (#434), unlike the
-    # documents. The installer's reachability check probes an owned loopback recorder, started and
-    # judged around the server lifecycle below. Proxies are bypassed for loopback and the listed
-    # hosts. Not covered: children started with a filtered environment (for example by the MCP
-    # SDK's stdio_client in the server-only search step; the acceptance harness sets its own
-    # fixture URLs) and Compose containers. The hosts backstop is defense in
+    # Step shells get loopback EVS, caDSR and Shared SI URLs, unlike the documents. The
+    # installer probes an owned loopback recorder. Index builds read the pinned sample from
+    # that recorder. Proxies are bypassed for loopback and the listed hosts. The acceptance
+    # harness sets its own URLs. A filtered child environment and Compose container DNS may
+    # bypass these settings. The hosts backstop is defense in
     # depth for the listed names on hosted runners; none of this proves that no other request
     # leaves the runner.
     env:
+      NCI_SIP_EVS_BASE_URL: http://127.0.0.1:8767/evs
       NCI_SIP_CADSR_BASE_URL: http://127.0.0.1:8767/cadsr
       NCI_SIP_CADSR_FTP_URL: http://127.0.0.1:8767/cadsr-ftp
       NCI_SIP_SSIS_SPARQL_URL: http://127.0.0.1:8767/ssis-sparql
-      no_proxy: 127.0.0.1,localhost,::1,cadsrapi.cancer.gov,cadsrapi-stage.cancer.gov,cadsr.nci.nih.gov,shared.semantics.cancer.gov
+      no_proxy: 127.0.0.1,localhost,::1,api-evsrest.nci.nih.gov,cadsrapi.cancer.gov,cadsrapi-stage.cancer.gov,cadsr.nci.nih.gov,shared.semantics.cancer.gov
+      EVS_RELEASE: ${{ needs.prepare-containers.outputs.release }}
+      EVS_REACHABLE: ${{ needs.prepare-containers.outputs.reachable }}
     steps:
       # Defense in depth on hosted runners, not an egress guarantee: a request for a listed name
       # that the job environment misses resolves to loopback. Proxies that resolve names
       # themselves and container DNS do not read this file.
-      - name: Resolve prohibited caDSR and Shared SI hosts to loopback (CI only)
+      - name: Resolve upstream hosts to loopback (CI only)
         run: |
           set -euo pipefail
-          hosts="cadsrapi.cancer.gov cadsrapi-stage.cancer.gov cadsr.nci.nih.gov shared.semantics.cancer.gov"
+          hosts="api-evsrest.nci.nih.gov cadsrapi.cancer.gov cadsrapi-stage.cancer.gov cadsr.nci.nih.gov shared.semantics.cancer.gov"
           printf '127.0.0.1 %s\n::1 %s\n' "$hosts" "$hosts" | sudo tee -a /etc/hosts
           if [ "$RUNNER_OS" = "macOS" ]; then sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder; fi
           HOSTS="$hosts" python3 - <<'PY'
@@ -127,6 +147,20 @@ jobs:
         if: (matrix.compose_docs || matrix.compose_companion) && needs.prepare-containers.result != 'success'
         run: |
           echo "::error::The local container context producer did not succeed."
+          exit 1
+      - name: Require a usable EVS release for server rows (CI only)
+        if: matrix.server && (env.EVS_REACHABLE != 'true' || env.EVS_RELEASE == '')
+        run: |
+          if [ -z "$EVS_REACHABLE" ]; then
+            echo "::error::The preparation job did not publish an EVS check result."
+          else
+            echo "::error::The shared EVS check did not find a usable monthly NCIt release."
+          fi
+          exit 1
+      - name: Require the pinned EVS sample for index rows (CI only)
+        if: matrix.index && needs.prepare-containers.outputs.sample != 'success'
+        run: |
+          echo "::error::The pinned EVS sample was not uploaded."
           exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -199,9 +233,6 @@ jobs:
           base="$(pdm run python -c "import sys; print(sys.base_prefix)" | tail -n 1)"
           managed="$(uv python dir)"
           case "$base" in "$managed"/*) ;; *) fail "the project's Python is $base, not a uv-managed one under $managed" ;; esac
-      - name: Print the EVS release
-        if: matrix.combination == 'server'
-        run: pdm run nci-sip-mcp release-info
       - name: Select release or candidate index source (CI only)
         if: matrix.server || matrix.index
         env:
@@ -244,8 +275,14 @@ jobs:
             echo "INDEX_VENV=$INDEX_VENV" >> "$GITHUB_ENV"
           fi
           echo "INDEX_DATA=$RUNNER_TEMP/index-data" >> "$GITHUB_ENV"
-      # The recorder answers 404, which the reachability check counts as reached.
-      - name: Start the loopback caDSR and Shared SI recorder (CI only)
+      - name: Download the pinned EVS sample (CI only)
+        if: matrix.index
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: local-evs-sample-${{ github.sha }}
+          path: ${{ runner.temp }}/upstream-recorder/sample
+      # For paths outside the pinned sample, the recorder answers 404. The installer counts it as reached.
+      - name: Start the loopback upstream recorder (CI only)
         id: recorder
         if: matrix.server
         run: |
@@ -278,41 +315,10 @@ jobs:
           curl --fail --silent http://127.0.0.1:8000/ready
           "$SERVER_VENV/bin/nci-sip-install" stop --target local --transport http --data-dir "$HTTP_ROOT"
           "$SERVER_VENV/bin/nci-sip-install" uninstall --target local --transport http --data-dir "$HTTP_ROOT"
-      # Runs whenever the recorder step ran, so a failed lifecycle still stops the owned recorder.
-      - name: Stop the loopback recorder and check its requests (CI only)
-        if: always() && matrix.server && steps.recorder.outcome != 'skipped'
-        run: |
-          set -euo pipefail
-          if [ ! -f "$RUNNER_TEMP/upstream-recorder.pid" ]; then echo "::error::No loopback recorder was started."; exit 1; fi
-          recorder="$(cat "$RUNNER_TEMP/upstream-recorder.pid")"
-          case "$(ps -p "$recorder" -o command= || true)" in
-            *"-m http.server 8767 --bind 127.0.0.1 "*) ;;
-            *) echo "::error::Process $recorder is not the owned loopback recorder."; exit 1 ;;
-          esac
-          kill "$recorder"
-          for attempt in $(seq 1 100); do
-            case "$(ps -p "$recorder" -o stat= || true)" in ""|Z*) break ;; esac
-            if [ "$attempt" -eq 100 ]; then echo "::error::The loopback recorder did not stop."; exit 1; fi
-            sleep 0.1
-          done
-          python3 - "$RUNNER_TEMP/upstream-requests.log" <<'PY'
-          import re, sys
-          request = re.compile(r'"(?P<method>[A-Z]+) (?P<path>\S+) HTTP/1\.[01]" (?P<status>\d{3}) ')
-          notice = re.compile(r"code 404, message File not found$")
-          allowed = re.compile(r"/(cadsr|cadsr-ftp|ssis-sparql)(/\S*)?")
-          records = []
-          for line in open(sys.argv[1], encoding="utf-8").read().splitlines():
-              found = request.search(line)
-              if found:
-                  records.append((found["method"], found["path"], found["status"]))
-              else:
-                  assert notice.search(line), line
-          assert all(method in ("GET", "HEAD") and allowed.fullmatch(path) and status == "404" for method, path, status in records), records
-          assert ("GET", "/cadsr", "404") in records, records
-          print("loopback requests:", records)
-          PY
       - name: Build and evaluate a small local index
         if: matrix.index
+        env:
+          NCI_SIP_EVS_BASE_URL: http://127.0.0.1:8767/sample
         run: |
           export NCI_SIP_DATA_DIR="$INDEX_DATA"
           "$INDEX_VENV/bin/nci-sip-mcp" index-sample C3262 C2991 C40704 C153397 C116938
@@ -386,6 +392,8 @@ jobs:
       - name: Verify required-index HTTP and indexed search (CI only)
         if: matrix.index
         timeout-minutes: 3
+        env:
+          NCI_SIP_EVS_BASE_URL: http://127.0.0.1:8767/sample
         run: |
           set -euo pipefail
           server=""
@@ -418,11 +426,13 @@ jobs:
           python3 "$RUNNER_TEMP/ready.py" http://127.0.0.1:8000/ready --pid "$server"
           "$INDEX_VENV/bin/python" - <<'PY'
           import asyncio
+          import os
           from mcp.client import Client
           from mcp.client.streamable_http import streamable_http_client
 
           async def check():
               async with Client(streamable_http_client("http://127.0.0.1:8000/mcp")) as client:
+                  release = os.environ["EVS_RELEASE"]
                   arguments = {"terminology": "ncit", "query": "Neoplasm", "mode": "semantic"}
                   reply = await client.call_tool("search_concepts", arguments)
                   result = reply.structured_content
@@ -430,12 +440,15 @@ jobs:
                   assert concept["code"] == "C3262", result
                   assert concept["provenance"]["servedBy"] == "index", result
                   assert concept["provenance"]["source"] == "evs_index", result
+                  assert concept["provenance"]["release"]["identifier"] == release, result
 
           asyncio.run(check())
           PY
       - name: Verify server-only search without an index (CI only)
         if: matrix.index
         timeout-minutes: 3
+        env:
+          NCI_SIP_EVS_BASE_URL: http://127.0.0.1:8767/sample
         run: |
           export NCI_SIP_DATA_DIR="$RUNNER_TEMP/server-only-data"
           "$SERVER_VENV/bin/python" - <<'PY'
@@ -448,7 +461,10 @@ jobs:
               server = StdioServerParameters(
                   command=os.environ["SERVER_VENV"] + "/bin/nci-sip-mcp",
                   args=["serve"],
-                  env={"NCI_SIP_DATA_DIR": os.environ["RUNNER_TEMP"] + "/server-only-data"},
+                  env={
+                      "NCI_SIP_DATA_DIR": os.environ["RUNNER_TEMP"] + "/server-only-data",
+                      "NCI_SIP_EVS_BASE_URL": os.environ["NCI_SIP_EVS_BASE_URL"],
+                  },
               )
               async with Client(stdio_client(server)) as client:
                   arguments = {"terminology": "ncit", "query": "Neoplasm", "mode": "semantic"}
@@ -458,6 +474,56 @@ jobs:
                   assert "results" not in result, result
 
           asyncio.run(check())
+          PY
+
+      # Stop the owned recorder after the index servers finish, even if a check failed.
+      - name: Stop the loopback recorder and check its requests (CI only)
+        if: always() && matrix.server && steps.recorder.outcome != 'skipped'
+        env:
+          WITH_INDEX: ${{ matrix.index }}
+        run: |
+          set -euo pipefail
+          if [ ! -f "$RUNNER_TEMP/upstream-recorder.pid" ]; then echo "::error::No loopback recorder was started."; exit 1; fi
+          recorder="$(cat "$RUNNER_TEMP/upstream-recorder.pid")"
+          case "$(ps -p "$recorder" -o command= || true)" in
+            *"-m http.server 8767 --bind 127.0.0.1 "*) ;;
+            *) echo "::error::Process $recorder is not the owned loopback recorder."; exit 1 ;;
+          esac
+          kill "$recorder"
+          for attempt in $(seq 1 100); do
+            case "$(ps -p "$recorder" -o stat= || true)" in ""|Z*) break ;; esac
+            if [ "$attempt" -eq 100 ]; then echo "::error::The loopback recorder did not stop."; exit 1; fi
+            sleep 0.1
+          done
+          python3 - "$RUNNER_TEMP/upstream-requests.log" "$WITH_INDEX" <<'PY'
+          import re, sys
+          request = re.compile(r'"(?P<method>[A-Z]+) (?P<path>\S+) HTTP/1\.[01]" (?P<status>\d{3}) ')
+          notice = re.compile(r"code 404, message File not found$")
+          allowed = re.compile(r"/(cadsr|cadsr-ftp|ssis-sparql)(/\S*)?")
+          metadata = "/sample/api/v1/metadata/terminologies?terminology=ncit&latest=true&tag=monthly"
+          concepts = re.compile(
+              r"/sample/api/v1/concept/ncit_[A-Za-z0-9][A-Za-z0-9._-]*\?list=C3262%2CC2991%2CC40704%2CC153397%2CC116938"
+              r"&include=summary%2Cdefinitions%2Csynonyms%2Cproperties"
+          )
+          records = []
+          for line in open(sys.argv[1], encoding="utf-8").read().splitlines():
+              found = request.search(line)
+              if found:
+                  records.append((found["method"], found["path"], found["status"]))
+              else:
+                  assert notice.search(line), line
+          assert all(
+              (method in ("GET", "HEAD") and (path == "/evs" or allowed.fullmatch(path)) and status == "404")
+              or (method == "GET" and (path == metadata or concepts.fullmatch(path)) and status == "200")
+              for method, path, status in records
+          ), records
+          assert ("GET", "/evs", "404") in records, records
+          assert ("GET", "/cadsr", "404") in records, records
+          with_index = sys.argv[2] == "true"
+          # An index row discovers the release once to build and once in each started MCP server.
+          assert records.count(("GET", metadata, "200")) == (3 if with_index else 0), records
+          assert sum(bool(concepts.fullmatch(path)) for _, path, _ in records) == int(with_index), records
+          print("loopback requests:", records)
           PY
 
       # CONTRIBUTING.md: the fixture run, prepared as in CI. Exit status 1 means some tests did not pass,

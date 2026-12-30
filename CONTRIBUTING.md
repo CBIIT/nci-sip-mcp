@@ -784,9 +784,11 @@ Only for a recorded security exception or a reviewed TSI release in the root pro
 upload timestamp for the exact approved version in the package index. Pass
 `--exclude-newer-override NAME=TIMESTAMP` alongside the five-day cutoff for that package, using the
 UTC timestamp. The override is a cutoff, not a version pin: check that the resulting lock selects
-the approved version. Do not disable the cutoff or commit its timestamp. Treat a re-lock as a
-separate reviewed dependency refresh with an old → new version table in its PR, never as a side
-effect of feature work.
+the approved version. To update only a reviewed TSI release, run `pdm --no-cache lock --update-reuse`
+instead, because PDM 2.30 refreshes every package when `--exclude-newer` is set; its `pdm.lock` diff
+may change only that package and `content_hash`. Do not disable the cutoff or commit its timestamp.
+Treat a re-lock as a separate reviewed dependency refresh with an old → new version table in its
+PR, never as a side effect of feature work.
 
 Direct-URL wheels are checked by their index's upload time, matching the filename and locked
 SHA-256; a missing or unverifiable index record fails the audit.
