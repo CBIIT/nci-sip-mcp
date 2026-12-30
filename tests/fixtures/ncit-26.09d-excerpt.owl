@@ -1,0 +1,161 @@
+<?xml version="1.0"?>
+<!-- NCI Thesaurus 26.09d (28 September 2026), EVS file server:
+     archive/26.09d_Release/Thesaurus.OWL.zip, member Thesaurus.owl.
+     Stated OWL excerpt: only selected NCI assertions and their axioms are retained. -->
+<rdf:RDF xmlns="http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#"
+     xml:base="http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:owl="http://www.w3.org/2002/07/owl#"
+     xmlns:protege="http://protege.stanford.edu/plugins/owl/protege#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+     xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <owl:Ontology rdf:about="http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl">
+        <dc:date>September 28, 2026</dc:date>
+        <protege:defaultLanguage>en</protege:defaultLanguage>
+        <owl:versionInfo>26.09d</owl:versionInfo>
+        <rdfs:comment>NCI Thesaurus, a controlled vocabulary in support of NCI administrative and scientific activities. Produced by the Enterprise Vocabulary System (EVS), a project by the NCI Center for Biomedical Informatics and Information Technology. National Cancer Institute, National Institutes of Health, Bethesda, MD 20892, U.S.A.</rdfs:comment>
+    </owl:Ontology>
+
+    <owl:AnnotationProperty rdf:about="http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#NHC0">
+        <NHC0>NHC0</NHC0>
+        <P108>code</P108>
+        <rdfs:label>code</rdfs:label>
+    </owl:AnnotationProperty>
+    <owl:AnnotationProperty rdf:about="http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#P108">
+        <NHC0>P108</NHC0>
+        <P108>Preferred_Name</P108>
+        <rdfs:label>Preferred_Name</rdfs:label>
+    </owl:AnnotationProperty>
+    <owl:AnnotationProperty rdf:about="http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#P310">
+        <NHC0>P310</NHC0>
+        <P108>Concept_Status</P108>
+        <rdfs:label>Concept_Status</rdfs:label>
+    </owl:AnnotationProperty>
+    <owl:AnnotationProperty rdf:about="http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#P325">
+        <NHC0>P325</NHC0>
+        <P108>ALT_DEFINITION</P108>
+        <rdfs:label>ALT_DEFINITION</rdfs:label>
+    </owl:AnnotationProperty>
+    <owl:AnnotationProperty rdf:about="http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#P378">
+        <NHC0>P378</NHC0>
+        <P108>Definition Source</P108>
+        <rdfs:label>Definition Source</rdfs:label>
+    </owl:AnnotationProperty>
+    <owl:AnnotationProperty rdf:about="http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#P383">
+        <NHC0>P383</NHC0>
+        <P108>term-group</P108>
+        <rdfs:label>Term Type</rdfs:label>
+    </owl:AnnotationProperty>
+    <owl:AnnotationProperty rdf:about="http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#P384">
+        <NHC0>P384</NHC0>
+        <P108>term-source</P108>
+        <rdfs:label>Term Source</rdfs:label>
+    </owl:AnnotationProperty>
+    <owl:AnnotationProperty rdf:about="http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#P385">
+        <NHC0>P385</NHC0>
+        <P108>Source Code</P108>
+        <rdfs:label>Source Code</rdfs:label>
+    </owl:AnnotationProperty>
+    <owl:AnnotationProperty rdf:about="http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#P90">
+        <NHC0>P90</NHC0>
+        <P108>FULL_SYN</P108>
+        <rdfs:label>FULL_SYN</rdfs:label>
+    </owl:AnnotationProperty>
+    <owl:AnnotationProperty rdf:about="http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#P97">
+        <NHC0>P97</NHC0>
+        <P108>DEFINITION</P108>
+        <rdfs:label>DEFINITION</rdfs:label>
+    </owl:AnnotationProperty>
+
+    <owl:Class rdf:about="http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#C104597">
+        <NHC0>C104597</NHC0>
+        <P108>Overall Emotional Well-Being Question</P108>
+        <P90>Emotional Well-Being</P90>
+        <P90>Overall Emotional Well-Being Question</P90>
+        <P97>A question about an individual&apos;s overall emotional well-being.</P97>
+        <rdfs:label>Overall Emotional Well-Being Question</rdfs:label>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#C104597"/>
+        <owl:annotatedProperty rdf:resource="http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#P90"/>
+        <owl:annotatedTarget>Emotional Well-Being</owl:annotatedTarget>
+        <P383>SY</P383>
+        <P384>NCI</P384>
+        <P385>caDSR</P385>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#C104597"/>
+        <owl:annotatedProperty rdf:resource="http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#P90"/>
+        <owl:annotatedTarget>Overall Emotional Well-Being Question</owl:annotatedTarget>
+        <P383>PT</P383>
+        <P384>NCI</P384>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#C104597"/>
+        <owl:annotatedProperty rdf:resource="http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#P97"/>
+        <owl:annotatedTarget>A question about an individual&apos;s overall emotional well-being.</owl:annotatedTarget>
+        <P378>NCI</P378>
+    </owl:Axiom>
+
+    <owl:Class rdf:about="http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#C15368">
+        <NHC0>C15368</NHC0>
+        <P108>Treatment</P108>
+        <P310>Retired_Concept</P310>
+        <rdfs:label>Treatment</rdfs:label>
+        <owl:deprecated rdf:datatype="http://www.w3.org/2001/XMLSchema#boolean">true</owl:deprecated>
+    </owl:Class>
+    <owl:Class rdf:about="http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#C27267">
+        <NHC0>C27267</NHC0>
+        <P108>Lymphoma/Leukemia by Kiel Classification (Antiquated)</P108>
+        <P310>Header_Concept</P310>
+        <P310>Obsolete_Concept</P310>
+        <P310>Retired_Concept</P310>
+        <rdfs:label>Lymphoma/Leukemia by Kiel Classification (Antiquated)</rdfs:label>
+        <owl:deprecated rdf:datatype="http://www.w3.org/2001/XMLSchema#boolean">true</owl:deprecated>
+    </owl:Class>
+    <owl:Class rdf:about="http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#C27356">
+        <NHC0>C27356</NHC0>
+        <P108>Leukemia (Antiquated)</P108>
+        <P310>Header_Concept</P310>
+        <P310>Obsolete_Concept</P310>
+        <rdfs:label>Leukemia (Antiquated)</rdfs:label>
+    </owl:Class>
+    <owl:Class rdf:about="http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#C28194">
+        <NHC0>C28194</NHC0>
+        <P108>Telangiectasia</P108>
+        <P325>Telangiectasia, also known as Spider veins or thread veins, are prominent clusters of small, damaged blood vessels visible in the skin. They appear as thin red, blue, or purple lines.</P325>
+        <P90>Telangiectasia</P90>
+        <P97>Local dilatation of small vessels resulting in red discoloration of the skin or mucous membranes.</P97>
+        <rdfs:label>Telangiectasia</rdfs:label>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#C28194"/>
+        <owl:annotatedProperty rdf:resource="http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#P325"/>
+        <owl:annotatedTarget>Telangiectasia, also known as Spider veins or thread veins, are prominent clusters of small, damaged blood vessels visible in the skin. They appear as thin red, blue, or purple lines.</owl:annotatedTarget>
+        <P378>NCI</P378>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#C28194"/>
+        <owl:annotatedProperty rdf:resource="http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#P90"/>
+        <owl:annotatedTarget>Telangiectasia</owl:annotatedTarget>
+        <P383>PT</P383>
+        <P384>NCI</P384>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#C28194"/>
+        <owl:annotatedProperty rdf:resource="http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#P97"/>
+        <owl:annotatedTarget>Local dilatation of small vessels resulting in red discoloration of the skin or mucous membranes.</owl:annotatedTarget>
+        <P378>NCI</P378>
+    </owl:Axiom>
+    <owl:Class rdf:about="http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#C40704">
+        <NHC0>C40704</NHC0>
+        <P108>Receptor Tyrosine Kinase Inhibition</P108>
+        <rdfs:label>Receptor Tyrosine Kinase Inhibition</rdfs:label>
+    </owl:Class>
+    <owl:Class rdf:about="http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#C83479">
+        <NHC0>C83479</NHC0>
+        <P108>Retired Concept 2003</P108>
+        <rdfs:label>Retired Concept 2003</rdfs:label>
+        <owl:deprecated rdf:datatype="http://www.w3.org/2001/XMLSchema#boolean">true</owl:deprecated>
+    </owl:Class>
+</rdf:RDF>
