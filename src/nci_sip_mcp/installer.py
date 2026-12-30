@@ -799,6 +799,11 @@ def _step_help(step: str) -> str | None:
     return STEP_HELP.get(step)
 
 
+def _blocked_before_end(state: InstallationState, current: InstallationState) -> bool:
+    """A blocked check cannot invalidate later steps that status never reached."""
+    return len(current.outcomes) < len(state.outcomes) and current.outcomes[-1].status == "blocked"
+
+
 def _state_command(
     args: argparse.Namespace, plan: InstallationPlan
 ) -> tuple[int, dict[str, object]]:
@@ -835,17 +840,12 @@ def _state_command(
             )
             validate_outcomes(state, actions.step_names)
             current = reverify(state, actions)
-            # A blocked check cannot invalidate later steps that status never reached.
-            blocked_early = (
-                len(current.outcomes) < len(state.outcomes)
-                and current.outcomes[-1].status == "blocked"
-            )
-            if current != state and not blocked_early:
+            if current != state and not _blocked_before_end(state, current):
                 write_state(args.data_dir, current)
             state = current
     record = current_status(state, actions)
     unresolved = record["blocked"] or record["failed"] or record["pending"]
-    return int(bool(unresolved)), record
+    return (1 if unresolved else 0), record
 
 
 def _guided_run(args: argparse.Namespace, plan: InstallationPlan) -> tuple[int, dict[str, object]]:
