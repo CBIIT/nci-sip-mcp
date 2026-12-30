@@ -650,6 +650,26 @@ class SurfacePermissionTest(ServerFixture):
 
         self.secured_session(["get_concept"], inspect)
 
+    def test_a_protected_resource_read_audits_identifiers_like_a_protected_tool_call(self):
+        async def inspect(client):
+            with captured() as tool_stream:
+                called = await client.call_tool("get_concept", pinned(code="C3262"))
+            with captured() as read_stream:
+                await client.read_resource("ncit://concept/26.06e/C3262")
+            return called, records(tool_stream), records(read_stream), read_stream.getvalue()
+
+        called, (tool,), (read,), read_text = self.secured_session(["get_concept"], inspect)
+        self.assertFalse(called.is_error)
+        self.assertEqual((read["tool"], read["responseCode"]), ("concept_resource", "ok"))
+
+        def protected(record):
+            return {name: json.dumps(value) for name, value in record["parameters"].items()}
+
+        # Release and code take the same hashed name and value on both paths.
+        self.assertEqual(len(protected(read)), 2)
+        self.assertLessEqual(protected(read).items(), protected(tool).items())
+        self.assertNotIn("C3262", read_text)
+
 
 class CompoundPermissionTest(WorkflowFixture):
     def test_expiry_during_cohort_roles_blocks_hierarchy_read(self):

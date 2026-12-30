@@ -20,7 +20,7 @@ from itertools import count
 from pathlib import Path
 from threading import Event
 from unittest.mock import patch
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 
 import anyio
 import yaml
@@ -358,6 +358,24 @@ class ServerFixture(MCPSessionTestCase):
             raise result
         self.assertEqual(result.contents[0].mime_type, "application/json")
         return json.loads(result.contents[0].text)
+
+
+class SuppliedClientTest(ServerFixture):
+    def test_a_supplied_client_that_evaluates_false_still_answers(self):
+        class EmptyLookingEVS(FakeEVS):
+            def __bool__(self):
+                return False
+
+        evs = EmptyLookingEVS(deepcopy([NEOPLASM]))
+        self.context = Context(
+            self.settings, evs=evs, embedding_provider=HashingEmbeddingProvider()
+        )
+        with patch("nci_sip_mcp.http_client._open", side_effect=URLError("configured")) as opened:
+            is_error, result = self.call("get_concept", code="C3262")
+
+        self.assertEqual((is_error, result.get("code")), (False, "C3262"), result)
+        self.assertTrue(evs.calls)
+        self.assertEqual(opened.call_args_list, [])
 
 
 class CompactToolTest(ServerFixture):

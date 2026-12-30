@@ -11,6 +11,7 @@ import unittest
 from contextlib import ExitStack, closing, redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import MagicMock, patch
+from urllib.error import URLError
 
 from index_cases import activate_sample, build_ids, inactive_build, open_test_index
 
@@ -391,6 +392,48 @@ class MainTest(unittest.TestCase):
         self.assertEqual(shown, [("C15368", False, "Retired_Concept")] * 2)
         # Only the values EVS sent: no status where it sent none.
         self.assertEqual((active["active"], "status" in active), (True, False))
+
+    def test_a_credential_goes_only_to_an_https_route(self, _):
+        commands = {
+            "evs": (
+                ("lookup", "C3262", "--live-only"),
+                "NCI_SIP_EVS_LICENSE_KEY",
+                "evs-route-test-key",
+            ),
+            "cadsr": (
+                ("get-data-element", "--public-id", "2200604"),
+                "NCI_SIP_CADSR_CREDENTIAL",
+                "operator:cadsr-route-test",
+            ),
+        }
+        for api, (argv, variable, secret) in commands.items():
+            for scheme in ("http", "https"):
+                base = f"NCI_SIP_{api.upper()}_BASE_URL"
+                sent = []
+
+                def offline(request, timeout, sent=sent):
+                    sent.append((request.full_url, dict(request.header_items())))
+                    raise URLError("offline")
+
+                with (
+                    self.subTest(api=api, scheme=scheme),
+                    patch("nci_sip_mcp.http_client._open", side_effect=offline),
+                ):
+                    code, result, _ = self.run_cli(
+                        *argv,
+                        context="real",
+                        **{base: f"{scheme}://{api}.example.test", variable: secret},
+                    )
+                    self.assertEqual(code, 1, result)
+                    if scheme == "https":
+                        # Still works: a protected route receives the credential.
+                        self.assertTrue(sent and sent[0][0].startswith("https://"), sent)
+                        continue
+                    self.assertEqual(sent, [])
+                    self.assertEqual(
+                        (result["error"]["code"], result["error"]["details"]["parameter"]),
+                        ("invalid_request", base),
+                    )
 
     def test_one_command_reports_one_correlation_identifier(self, _):
         context = self.fake_context()
