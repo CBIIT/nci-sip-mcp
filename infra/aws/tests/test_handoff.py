@@ -99,6 +99,51 @@ class HandoffTest(unittest.TestCase):
             with self.subTest(status=status, claim="candidate bytes"):
                 self.assertEqual(candidate.read_bytes(), raw)
 
+    def test_stdout_is_the_compact_template(self):
+        body = self.invoke()
+        self.assertEqual(body, json.dumps(json.loads(body), separators=(",", ":")) + "\n")
+
+    def test_the_inline_limit_admits_a_template_and_candidate_of_exactly_its_size(self):
+        body = self.invoke().removesuffix("\n")
+        path = self.folder / "handoff.json"
+        path.write_text(body)
+        with patch.object(app, "INLINE_LIMIT", len(body.encode())):
+            self.assertEqual(self.invoke("--verify", str(path)), "")
+            path.write_text(body + " ")
+            self.assertEqual(
+                self.invoke("--verify", str(path), error="template exceeds inline limit"), ""
+            )
+
+    def test_an_unknown_action_is_refused_before_synthesis(self):
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as caught:
+            app.main(["deploy", str(self.folder)])
+        self.assertEqual(caught.exception.code, 2)
+
+    def test_under_the_cdk_cli_only_the_assembly_location_changes(self):
+        assembly = self.folder.parent / "assembly"
+        result = subprocess.run(  # noqa: S603 - fixed interpreter and local fixture arguments
+            [
+                sys.executable,
+                "app.py",
+                "service",
+                str(self.folder),
+                "--as-of",
+                "2026-12-29T15:00:00Z",
+            ],
+            env=os.environ
+            | {
+                "CDK_OUTDIR": str(assembly),
+                "CDK_CONTEXT_JSON": json.dumps({"aws:cdk:version-reporting": True}),
+            },
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, self.invoke(), ""))
+        self.assertTrue((assembly / "manifest.json").is_file())
+        self.assertFalse((assembly / "tree.json").exists())
+
     def test_service_rejects_a_factory_the_server_cannot_import(self):
         path = self.folder / "profile.json"
         profile = json.loads(path.read_bytes())
@@ -191,6 +236,56 @@ class HandoffTest(unittest.TestCase):
         self.assertEqual(
             (result, out.getvalue(), err.getvalue()), (1, "", f"wrong ARN scope. {REFUSAL}\n")
         )
+
+    def automatic(self, clients, egress):
+        """Write a consistent automatic CI handoff for these clients and egress; return outputs."""
+        tier = json.loads((self.folder / "tier.json").read_text())
+        tier.update(tier="CI", mode="automatic", networkOwner=tier["account"], placement="same")
+        tier.update(clients=clients, tags=tier["tags"] | {"ENVIRONMENT": "ci"})
+        profile = json.loads((self.folder / "profile.json").read_text()) | {"egress": egress}
+        evidence = json.loads((self.folder / "evidence.json").read_text())
+        alb, task = tier["groups"]["alb"], tier["groups"]["task"]
+        rules = [[client, alb, 443] for client in clients] + [[alb, task, 8443]]
+        approved = "".join(json.dumps(record, separators=(",", ":")) for record in (tier, profile))
+        evidence.update(
+            issuedBy=tier["account"],
+            sharedWith=None,
+            rules=rules + [[task, destination, 443] for destination in egress],
+            inputs=hashlib.sha256(approved.encode()).hexdigest(),
+        )
+        for name, record in [("tier", tier), ("profile", profile), ("evidence", evidence)]:
+            (self.folder / f"{name}.json").write_text(json.dumps(record))
+        return {
+            "VpcOutput": tier["vpc"],
+            "Subnet0Output": tier["privateSubnets"][0],
+            "Subnet1Output": tier["privateSubnets"][1],
+            "TaskOutput": task,
+            "AlbOutput": alb,
+            "ClientOutput": clients[0],
+            "SupportOutput": egress[0],
+            "EndpointOutput": egress[1],
+        }
+
+    def test_automatic_mode_needs_the_sandbox_network_shape(self):
+        client, support, endpoint = (
+            "sg-ddddddddddddddddd",
+            "sg-ccccccccccccccccc",
+            "sg-eeeeeeeeeeeeeeeee",
+        )
+        task, alb, prefix = "sg-bbbbbbbbbbbbbbbbb", "sg-aaaaaaaaaaaaaaaaa", "pl-aaaaaaaa"
+        for clients, egress, outputs, reason in [
+            (["192.0.2.0/26"], [support, endpoint, prefix], None, "expected Client group"),
+            ([client], [support, endpoint, alb], None, "expected sandbox egress"),
+            ([client], [task, endpoint, prefix], None, "expected five groups"),
+            ([client], [support, endpoint, prefix], [], "expected network output map"),
+        ]:
+            with self.subTest(reason=reason):
+                written = self.automatic(clients, egress)
+                (self.folder / "outputs.json").write_text(
+                    json.dumps(written if outputs is None else outputs)
+                )
+                self.assertEqual(self.invoke(error=reason), "")
+                shutil.copytree("examples", self.folder, dirs_exist_ok=True)
 
     def test_automatic_outputs_match_the_same_existing_service(self):
         tier_path = self.folder / "tier.json"

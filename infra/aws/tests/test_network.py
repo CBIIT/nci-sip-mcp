@@ -321,6 +321,8 @@ class SandboxContractTest(unittest.TestCase):
                 "provide a /24 for two isolated /25s",
             ),
         ]
+        images = {name: pin for name, pin in original["images"].items() if name != "client"}
+        cases.append(({"images": images}, "2026-12-29T14:00:00Z", "missing sandbox images"))
         for field in ("executionRole", "supportTls", "logKey"):
             wrong = original[field].replace("000000000000", "111111111111")
             cases.append(({field: wrong}, "2026-12-29T14:00:00Z", "wrong ARN scope"))

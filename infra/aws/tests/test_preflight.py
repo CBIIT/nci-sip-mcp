@@ -3,8 +3,10 @@ import json
 import shutil
 import unittest
 from contextlib import redirect_stderr
+from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 import app
 
@@ -44,6 +46,7 @@ class PreflightTest(unittest.TestCase):
             ("routes", [], "missing explicit route evidence"),
             ("mainRoutes", [], "missing main route evidence"),
             ("mainRoutes", ["local", "igw-aaaaaaaa"], "main route to internet gateway"),
+            ("mainRoutes", ["local", "eigw-aaaaaaaa"], "main route to internet gateway"),
         ]:
             with self.subTest(field=field):
                 data = json.loads(original)
@@ -82,6 +85,12 @@ class PreflightTest(unittest.TestCase):
             ),
             ("tier", "clients", ["192." + "0." * 2 + "0/7"], "unrestricted client range"),
             ("tier", "groups", {"alb": group, "task": group}, "separate groups required"),
+            (
+                "tier",
+                "privateSubnets",
+                [tier["privateSubnets"][0]] * 2,
+                "distinct subnet IDs required",
+            ),
             ("tier", "tags", {"ENVIRONMENT": "stage"}, "missing tags"),
             ("tier", "tags", tier["tags"] | {"ENVIRONMENT": "prod"}, "wrong environment tag"),
             ("tier", "certificate", None, "tier.certificate: missing"),
@@ -161,6 +170,34 @@ class PreflightTest(unittest.TestCase):
         tags = json.loads((self.folder / "tier.json").read_bytes())["tags"]
         self.reject("tier", "tags", tags | {"VERSION": "other"}, "unapproved tier or profile")
         self.reject("profile", "memoryPercent", 80, "unapproved tier or profile")
+
+    def test_evidence_is_current_from_its_observed_instant_until_its_expiry(self):
+        self.args[-1] = "2026-12-29T14:00:00Z"
+        self.assertEqual(app.main(self.args), 0)
+        path = self.folder / "evidence.json"
+        evidence = json.loads(path.read_bytes())
+        # Expire within the age limit, so only the expiry instant can refuse.
+        path.write_text(json.dumps(evidence | {"expires": "2026-12-29T16:00:00Z"}))
+        self.args[-1] = "2026-12-29T16:00:00Z"
+        self.check("STAGE evidence: not current")
+
+    def test_check_needs_a_time_zone_and_otherwise_uses_the_current_utc_time(self):
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return datetime(2026, 12, 29, 15, tzinfo=tz)
+
+        with patch.object(app, "datetime", Clock):
+            self.assertEqual(app.main(self.args[:2]), 0)
+        self.args[-1] = "2026-12-29T15:00:00"
+        self.check("time zone required")
+
+    def test_check_names_a_missing_input_and_refuses_verify(self):
+        self.args += ["--verify", str(self.folder / "tier.json")]
+        self.check("use service --verify to verify a template")
+        self.args[4:] = []
+        (self.folder / "evidence.json").unlink()
+        self.check("evidence: missing or unreadable")
 
     def test_valid_shared_subnets_at_capacity_are_accepted(self):
         self.assertEqual(app.main(self.args), 0)
