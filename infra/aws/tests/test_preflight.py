@@ -141,7 +141,7 @@ class PreflightTest(unittest.TestCase):
     def test_preflight_accepts_only_in_range_profile_limits(self):
         example = json.loads((self.folder / "profile.json").read_bytes())
         for field, low, high, other in (
-            ("maxConcurrentCalls", 1, 40, {"apiMaxConcurrentCalls": 1}),
+            ("maxConcurrentCalls", 1, 32, {"apiMaxConcurrentCalls": 1}),
             ("httpMaxSessionsPerPrincipal", 1, 100, {}),
             ("toolStartsPerSecond", 1, 10_000, {}),
             ("apiMinPauseSeconds", 1, 10, {}),

@@ -39,6 +39,8 @@ NEOPLASM = concept(
 )
 KINASE = concept("C40704", "Receptor Tyrosine Kinase Inhibition")
 NCIT_INDEX_RECOVERY = "Select a compatible NCIt snapshot or supply the correct NCIt data directory."
+# Reserve part of AnyIO's 40 workers for /ready and other server work.
+SERVER_WORKER_RESERVE = 8
 
 
 class ParserTest(unittest.TestCase):
@@ -638,7 +640,7 @@ class MainTest(unittest.TestCase):
         for variable, low, high, other in (
             (group, 1, 16, {process: "16"}),
             ("NCI_SIP_HTTP_MAX_SESSIONS_PER_PRINCIPAL", 1, 100, {}),
-            (process, 1, 40, {group: "1"}),
+            (process, 1, 40 - SERVER_WORKER_RESERVE, {group: "1"}),
             ("NCI_SIP_TOOL_STARTS_PER_SECOND", 1, 10_000, {}),
             (minimum, 1, 10, {"NCI_SIP_CALL_DEADLINE_SECONDS": "0.25"}),
             ("NCI_SIP_API_MAX_PAUSE_SECONDS", 3, 3600, {minimum: "3"}),

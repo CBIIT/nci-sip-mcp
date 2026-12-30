@@ -129,6 +129,15 @@ class PauseTest(PausedApiTestCase):
                     del record["timestamp"], record["correlationId"]
                 self.assertEqual(actual, expected)
 
+    def test_a_numeric_credential_echo_neither_warns_nor_extends_the_pause(self):
+        self.restarted(**ONCE, NCI_SIP_EVS_LICENSE_KEY="300000.0")
+        with captured() as stream:
+            self.fail_once(refused(429, "300000"))
+        paused = call("read", self.read)["error"]
+        self.assertEqual(
+            (records(stream, "api_pause_capped"), paused["details"]["retryAfter"]), ([], "2")
+        )
+
     def test_only_overload_answers_pause_the_api(self):
         for status, pause in ((429, 2), (503, 2), (504, 2), (500, 0), (502, 0), (404, 0)):
             with self.subTest(status=status):
@@ -259,6 +268,15 @@ class RetryDuringPauseTest(PausedApiTestCase):
                 self.wire.script.append(refused(status, "2", SlowBody(self.clock, elapsed)))
                 self.assertEqual(self.read(), {"ok": True})
                 self.assertEqual(self.wire.offsets(now), [0, 2])
+
+    def test_deadline_free_retry_honours_uncapped_advice_from_header_arrival(self):
+        self.restarted(NCI_SIP_API_MAX_PAUSE_SECONDS="10", NCI_SIP_EVS_MAX_ATTEMPTS="2")
+        for elapsed in (0, 3):
+            with self.subTest(body_seconds=elapsed):
+                now = self.start_recording()
+                self.wire.script.append(refused(503, "30", SlowBody(self.clock, elapsed)))
+                self.assertEqual(self.read(), {"ok": True})
+                self.assertEqual(self.wire.offsets(now), [0, 30])
 
     def test_an_ineligible_retry_preserves_the_original_overload_and_advice(self):
         for status, advice in ((503, None), (503, "7"), (429, "7"), (504, "7")):
