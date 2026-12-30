@@ -2,7 +2,7 @@
 
 import sqlite3
 import traceback
-from contextlib import closing
+from contextlib import closing, nullcontext
 from http import HTTPStatus
 from http.client import HTTPConnection, HTTPException, HTTPResponse
 from pathlib import Path
@@ -448,7 +448,7 @@ def test_aggregate_shortage_refuses_before_another_contact(tmp_path):
                 b"HTTP/1.1 429 Slow down\r\nRetry-After: 0\r\n"
                 b"Retry-After: 99\r\nContent-Length: 0\r\n\r\n"
             ),
-            [],
+            [2],
         ),
         (
             (
@@ -457,13 +457,13 @@ def test_aggregate_shortage_refuses_before_another_contact(tmp_path):
             ),
             [2],
         ),
-        (b"HTTP/1.1 503 Unavailable\r\nContent-Length: 0\r\n\r\n", []),
+        (b"HTTP/1.1 503 Unavailable\r\nContent-Length: 0\r\n\r\n", [2]),
         (
             (
                 b"HTTP/1.1 429 Slow down\r\nRetry-After: Wed, 21 Oct 2015 07:28:00\r\n"
                 b"Content-Length: 0\r\n\r\n"
             ),
-            [],
+            [2],
         ),
     ],
     ids=[
@@ -474,10 +474,13 @@ def test_aggregate_shortage_refuses_before_another_contact(tmp_path):
         "zone-less-email-date",
     ],
 )
-def test_known_retryable_response_spends_a_separate_lease(tmp_path, first, expected_waits):
+def test_known_retryable_response_spends_a_separate_lease(
+    tmp_path, first, expected_waits, monkeypatch
+):
     with WireReceiver([first]) as receiver:
         owner = owned_run(tmp_path, receiver)
         waits = []
+        monkeypatch.setattr(bounds, "monotonic", lambda: sum(waits))
         with owner:
             client = owned_client(receiver, owner, attempts=3)
             client.sleep = waits.append
@@ -492,6 +495,84 @@ def test_known_retryable_response_spends_a_separate_lease(tmp_path, first, expec
         assert snapshot.active == snapshot.pending_receipts == 0
         assert waits == expected_waits
         assert snapshot.consumed_body_bytes == (24 if first.startswith(b"HTTP/1.1 200") else 12)
+
+
+def test_api_pause_reduces_the_controlled_wire_timeout_before_connect(tmp_path, monkeypatch):
+    """The provider prepares its connection before the core can impose the pause."""
+    timeouts, waits = [], []
+    connect = HTTPConnection.connect
+
+    def observed(connection):
+        timeouts.append(connection.timeout)
+        connect(connection)
+
+    monkeypatch.setattr(HTTPConnection, "connect", observed)
+    monkeypatch.setattr(bounds, "monotonic", lambda: sum(waits))
+    busy = b"HTTP/1.1 503 Unavailable\r\nContent-Length: 0\r\n\r\n"
+    with WireReceiver([busy]) as receiver, owned_run(tmp_path, receiver) as owner:
+        client = owned_client(receiver, owner, attempts=2)
+        client.timeout_seconds = 10
+        client.sleep = waits.append
+        with deadline_scope(8):
+            assert client.get_json("/owned") == {"ok": True}
+        assert timeouts == [8, 6]
+
+
+@pytest.mark.parametrize(
+    "status,body_times_out",
+    [(429, False), (503, False), (503, True)],
+    ids=["429-before-body", "503-before-body", "503-after-body-timeout"],
+)
+def test_controlled_overload_headers_pause_other_calls_without_a_body(
+    tmp_path, monkeypatch, status, body_times_out
+):
+    monkeypatch.setattr(bounds, "monotonic", lambda: 1_000.0)
+    busy = f"HTTP/1.1 {status} Busy\r\nRetry-After: 7\r\nContent-Length: 2\r\n\r\n{{}}".encode()
+    with WireReceiver([busy]) as receiver:
+        owner = owned_run(tmp_path, receiver)
+        client = owned_client(receiver, owner)
+        # Another client of the same API shares the pause, not the controlled run's ledger.
+        peer = HttpClient(
+            receiver.origin,
+            label="owned",
+            timeout_seconds=1,
+            max_attempts=1,
+            retry_backoff_seconds=0,
+            max_response_bytes=64,
+            size_bound="owned",
+            user_agent=PRODUCT_USER_AGENT,
+            starts=client.starts,
+        )
+
+        def probe():
+            with deadline_scope(1):
+                return call("lookup", lambda: peer.get_json("/peer"))
+
+        replies = []
+        read = HTTPResponse.read1
+
+        def read_body(response, amount):
+            if response.status == status and not replies:
+                if body_times_out:
+                    raise TimeoutError("simulated socket timeout on the first body read")
+                replies.append(probe())  # Headers are parsed, but no body read has begun.
+            return read(response, amount)
+
+        monkeypatch.setattr(HTTPResponse, "read1", read_body)
+        expected_failure = RequestPolicyError if body_times_out else UpstreamUnavailableError
+        # A failed read also closes the ledger. The supervisor must report it on exit.
+        terminal = pytest.raises(RequestPolicyError) if body_times_out else nullcontext()
+        with terminal, owner, pytest.raises(expected_failure):
+            client.get_json("/owned")
+        if body_times_out:
+            assert owner.run.snapshot().failure == "transport"
+            replies.append(probe())
+
+        assert [reply.get("error", {}).get("details") for reply in replies] == [
+            {"surface": "owned", "retryAfter": "7"}
+        ], replies
+        assert replies[0]["error"]["code"] == "upstream_unavailable"
+        assert receiver.contacts == 1
 
 
 @pytest.mark.parametrize("body", [b"not-json", b'"\xff"', b'{"apiResponse":{"type":"E"}}'])
@@ -866,7 +947,8 @@ def test_bodyless_status_rejects_mixed_physical_framing(tmp_path, status):
 
 
 def test_retry_delay_refused_before_sleep_or_second_contact(tmp_path):
-    reply = b"HTTP/1.1 503 Unavailable\r\nRetry-After: 60\r\nContent-Length: 0\r\n\r\n"
+    # A long overload pause would stop the retry before it reaches the run deadline gate.
+    reply = b"HTTP/1.1 500 Error\r\nRetry-After: 60\r\nContent-Length: 0\r\n\r\n"
     with WireReceiver([reply]) as receiver:
         owner = owned_run(tmp_path, receiver, seconds=30)
         waits, outcome = [], None

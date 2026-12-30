@@ -287,18 +287,18 @@ class CaDSRClientTest(ServerTestCase):
             raised.exception.details, {"surface": "cadsr", "seconds": 45, "attempts": 1}
         )
 
-    def test_data_element_retry_waits_for_the_cadsr_backoff_before_returning_content(self):
-        """Given a transient caDSR error, when retried, then content follows one 0.25s wait."""
+    def test_data_element_retry_waits_out_the_pause_before_returning_content(self):
         server = self.serve(Reply(503), reply({"DataElement": {"publicId": "123"}}))
         client = self.cadsr(server)
         waits = []
         client.http.sleep = waits.append
+        self.enterContext(patch("nci_sip_mcp.bounds.monotonic", lambda: sum(waits)))
 
         with patch.object(client.http, "jitter", side_effect=lambda low, high: high):
             data_element = client.get_data_element("123")
 
         self.assertEqual(data_element, {"publicId": "123"})
-        self.assertEqual(waits, [0.25])
+        self.assertEqual(waits, [2.0])
 
     def test_export_origin_gets_no_authorization_even_with_a_configured_credential(self):
         credential = "fixture:" + uuid4().hex
@@ -339,6 +339,38 @@ class CaDSRClientTest(ServerTestCase):
 
 
 class ClientBoundaryTest(ServerTestCase):
+    def test_export_withholds_password_retry_advice_without_sending_authorization(self):
+        echoed_digits = "87654321"
+        genuine = "87654322"
+        for advice, guidance in (
+            (echoed_digits, {"withheld": ["retryAfter"]}),
+            (genuine, {"retryAfter": genuine}),
+        ):
+            with self.subTest(advice=advice):
+                unavailable = Reply(503, headers={"Retry-After": advice})
+                server = self.serve(unavailable, unavailable)
+                client = self.cadsr(server, cadsr_credential=f"fixture:{echoed_digits}")
+                waits = []
+                client.export_http.sleep = waits.append
+                with (
+                    patch("nci_sip_mcp.bounds.monotonic", lambda waits=waits: sum(waits)),
+                    self.assertRaises(UpstreamUnavailableError) as raised,
+                ):
+                    client.resolve_registry_release()
+                self.assertTrue(server.seen)
+                for path, headers in server.seen:
+                    self.assertEqual(path, "/CDE/XML/")
+                    self.assertNotIn("authorization", headers)
+                self.assertEqual(raised.exception.details["status"], 503)
+                self.assertEqual(
+                    {
+                        key: value
+                        for key, value in raised.exception.details.items()
+                        if key in {"withheld", "retryAfter"}
+                    },
+                    guidance,
+                )
+
     def test_export_client_errors_are_not_a_registry_state(self):
         for status in (400, 401, 403, 404):
             with self.subTest(status=status):

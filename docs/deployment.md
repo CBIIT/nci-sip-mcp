@@ -206,6 +206,9 @@ Operational constraints apply whichever AWS services implement these boxes:
   [governed HTTP integration](governed-http.md); absent integration fails before listening.
   The local default remains trusted-local. Configure actual Host/Origin authorities;
   forwarded identity headers never grant access. Production identity is still deferred/off.
+- **Set each replica's upstream rates.** Governed HTTP requires positive integers for
+  `NCI_SIP_EVS_STARTS_PER_SECOND`, `NCI_SIP_CADSR_STARTS_PER_SECOND` and
+  `NCI_SIP_SSIS_STARTS_PER_SECOND` before the server can listen.
 - **Stateless replicas are independent.** An omitted NCIt release resolves per call. Name a
   release explicitly when calls must agree across replicas or time. For stateful handshake
   clients, route each session to its owning process; a different replica returns 404.

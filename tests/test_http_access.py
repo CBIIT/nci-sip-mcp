@@ -12,8 +12,10 @@ from starlette.responses import Response
 from starlette.routing import Route
 
 from fakes import LocalPolicy, captured, records
+from nci_sip_mcp.api_starts import ApiStarts
 from nci_sip_mcp.audit import compact, hashed
 from nci_sip_mcp.config import Settings
+from nci_sip_mcp.context import Context
 from nci_sip_mcp.http_auth import configured_auth
 from nci_sip_mcp.transport import create_http_app
 from test_release_selection import initialize_http
@@ -37,12 +39,26 @@ def answering_with(app):
 
 
 class GovernedFixture(ServerFixture):
+    def setUp(self):
+        super().setUp()
+        # Governed serving accepts only clients that use the configured rates.
+        self.evs.http.starts = ApiStarts(4)
+        self.context = Context(
+            self.configured(),
+            evs=self.evs,
+            index=self.context.index,
+            embedding_provider=self.context.embedding_provider,
+        )
+
     def configured(self):
         return replace(
             self.settings,
             http_auth_mode="required",
             http_auth_factory="test_http_access:integration",
             http_sessions="stateless",
+            evs_starts_per_second=4,
+            cadsr_starts_per_second=4,
+            ssis_starts_per_second=4,
         )
 
 

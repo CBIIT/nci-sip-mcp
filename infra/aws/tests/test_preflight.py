@@ -9,11 +9,14 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import app
+from preflight import Profile
+from pydantic import ValidationError
 
 ACCOUNT = "000000000000"
 OTHER = "111111111111"
 
 REFUSAL = "Nothing deployed and no AWS call made; the output folder may hold partial files."
+RATE_FIELDS = ("evsStartsPerSecond", "cadsrStartsPerSecond", "ssisStartsPerSecond")
 
 
 class PreflightTest(unittest.TestCase):
@@ -126,6 +129,35 @@ class PreflightTest(unittest.TestCase):
                     self.reject(name, field, arn.replace("example", "CaDsR"), "forbidden secret")
         profile = json.loads((self.folder / "profile.json").read_bytes())
         self.reject("profile", "tlsSecret", profile["policySecret"], "forbidden secret")
+
+    def test_check_refuses_profiles_without_upstream_rates(self):
+        path = self.folder / "profile.json"
+        profile = json.loads(path.read_bytes())
+        path.write_text(
+            json.dumps({key: value for key, value in profile.items() if key not in RATE_FIELDS})
+        )
+        self.check("profile.evsStartsPerSecond: missing")
+
+    def test_profile_requires_positive_integer_rates_for_each_upstream(self):
+        example = json.loads((self.folder / "profile.json").read_bytes())
+        valid = example | dict.fromkeys(RATE_FIELDS, 1)
+        for field in RATE_FIELDS:
+            for value, reason in (
+                (None, "missing"),
+                (0, "greater_than"),
+                (-1, "greater_than"),
+                (1.5, "int_type"),
+            ):
+                with self.subTest(field=field, value=value):
+                    profile = valid | {field: value}
+                    if value is None:
+                        del profile[field]
+                    with self.assertRaises(ValidationError) as raised:
+                        Profile.model_validate_json(json.dumps(profile))
+                    self.assertEqual(
+                        [(error["loc"], error["type"]) for error in raised.exception.errors()],
+                        [((field,), reason)],
+                    )
 
     def test_evidence_binds_each_identity_and_the_exact_role_delegations(self):
         evidence = json.loads((self.folder / "evidence.json").read_bytes())

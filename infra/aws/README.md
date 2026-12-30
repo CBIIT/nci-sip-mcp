@@ -111,6 +111,10 @@ backend certificates. Only the Core body-size rule counts; this is not full body
 The platform collector supplies the per-service delivery acknowledgement metric. Alert
 thresholds, retention and WAF exception in the examples are not operational approvals.
 
+Every profile, including fixture profiles, must set `evsStartsPerSecond`,
+`cadsrStartsPerSecond` and `ssisStartsPerSecond` to positive integers. The MCP task
+uses these per-sender shares for the three API groups below. There are no defaults.
+
 Keep live egress closed. STAGE uses fixtures, not the sandbox issuer. No live PROD profile
 is enabled here. Before any live pilot, divide each approved target by peak simultaneous
 senders, including old, new and draining copies, jobs and CLI processes. Round down. A

@@ -525,6 +525,37 @@ class HTTPTest(ServerFixture):
         self.assertEqual(asyncio.run(scenario()).status_code, 200)
         self.assertEqual(self.evs.calls, [])
 
+    def test_a_configured_public_host_and_origin_reach_mcp(self):
+        settings = replace(
+            self.settings,
+            http_allowed_hosts=("service.example",),
+            http_allowed_origins=("https://service.example",),
+        )
+
+        async def scenario():
+            async with http_app(settings, self.context) as client:
+                client.headers.update(
+                    {"Host": "service.example", "Origin": "https://service.example"}
+                )
+                headers = await initialize_http(client)
+                return result(await concept_response(client, headers))
+
+        self.assertEqual(asyncio.run(scenario())["structuredContent"]["code"], "C3262")
+
+    def test_http_serves_the_tool_mode_of_its_settings(self):
+        settings = replace(self.settings, mcp_tool_mode="compact")
+
+        async def scenario():
+            async with http_app(settings, self.context) as client:
+                response = await client.post(
+                    "/mcp",
+                    headers=await initialize_http(client),
+                    json={"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+                )
+                return {tool["name"] for tool in result(response)["tools"]}
+
+        self.assertEqual(asyncio.run(scenario()), {"call_tool", "search_tools"})
+
     def test_declared_and_chunked_oversize_bodies_are_refused_before_parsing_or_execution(self):
         settings = replace(self.settings, http_max_request_bytes=64)
 

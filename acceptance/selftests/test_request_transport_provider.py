@@ -35,6 +35,8 @@ def provider(run):
 
 
 class EnteredTransport:
+    timeout_seconds = 1
+
     @property
     def refused_before_entry(self):
         return False

@@ -126,6 +126,10 @@ def serve(listener: socket.socket) -> None:
         http_port=port,
         http_auth_mode="required",
         http_auth_factory="permissions_fixture:integration",
+        # This single-process adapter talks only to suite fixtures, never live services.
+        evs_starts_per_second=4,
+        cadsr_starts_per_second=4,
+        ssis_starts_per_second=4,
     )
     _startup_stage("settings-loaded")
     app = create_http_app(settings)

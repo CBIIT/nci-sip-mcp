@@ -288,7 +288,10 @@ and hostnames. Caller headers cannot override `Host`, `Content-Length`, `Transfe
 `Connection`, `Proxy-Authorization`, `Proxy-Connection`, `Expect`, `Upgrade`, `TE`, `Trailer`,
 `Accept-Encoding` or `Cookie`; these are refused even if granted. Other headers remain exact.
 
-Each attempt reserves capacity before I/O. Framed progress is receipted before deadline checks;
+Each attempt reserves capacity before I/O. The `timeout_seconds` argument to `exchange`
+is for setup. Inside the operation passed to `on_start.invoke`, use `on_start.timeout_seconds`
+for the connection: it accounts for time spent waiting for API capacity. Apply the run's
+own timeout as well. Framed progress is receipted before deadline checks;
 the open timeout is bounded by the remaining run/call allowance, without a hard DNS/socket
 cancellation guarantee. Success reads include the size sentinel; errors consume at most 4096
 bytes and obey the smaller policy ceiling. Unknown read progress retains pending capacity,

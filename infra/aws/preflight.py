@@ -114,6 +114,9 @@ class Profile(Record):
         str, Field(pattern=re.compile(r"\A[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*:[A-Za-z_]\w*\Z"))
     ]
     fixtures: Fixtures
+    evsStartsPerSecond: Annotated[int, Field(gt=0)]
+    cadsrStartsPerSecond: Annotated[int, Field(gt=0)]
+    ssisStartsPerSecond: Annotated[int, Field(gt=0)]
     egress: Annotated[list[Destination], Field(min_length=1)]
     transit: list[Transit]
     concurrentJobs: Annotated[int, Field(ge=0)]

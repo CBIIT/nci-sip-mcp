@@ -339,10 +339,11 @@ class PackageTests(unittest.TestCase):
                 self.assertLessEqual(set(entry["consumers"]), tools)
 
     def test_shared_si_register_covers_each_client_operation_and_expansion_variant(self):
+        # Mutmut adds original and variant copies to the class, not client operations.
         operations = {
             name: method
             for name, method in inspect.getmembers(SSISClient, inspect.isfunction)
-            if not name.startswith("_")
+            if not name.startswith("_") and "__mutmut_" not in name
         }
         variants = {}
         for entry in yaml.safe_load(SSIS_REGISTER.read_text())["queries"]:

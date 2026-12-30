@@ -474,7 +474,7 @@ def tools(
     try:
         if target.url:
             ours = _hooked_tools(
-                target, upstream, state_hook, scenarios, settings, stateful=stateful
+                target, upstream, state_hook, scenarios, settings, fresh=own, stateful=stateful
             )
         else:
             data = None if unprepared else prepared
@@ -494,12 +494,12 @@ def _hooked_tools(
     scenarios: tuple[str, ...],
     settings: dict[str, str],
     *,
+    fresh: bool,
     stateful: bool = False,
 ) -> Iterator[Tools]:
-    """The remote server as the operator's state-change hook leaves it for these scenarios (a
-    server of its own, where there are none)."""
+    """An own-server case needs a fresh start even when the scenario has not changed."""
 
-    started = state_hook.apply(scenarios, settings, fresh=not scenarios)
+    started = state_hook.apply(scenarios, settings, fresh=fresh)
     if unmatched := unmatched_requests(started):
         raise UnmatchedUpstream(unmatched, " while the server started")
     with _remote_tools(target, upstream, started, stateful=stateful) as tools:

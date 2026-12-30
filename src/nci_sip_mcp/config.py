@@ -217,6 +217,10 @@ def _env_number[Number: (int, float)](
         raise ValueError(f"{name} must be {kind}, not {value!r}") from None
 
 
+def _env_rate(name: str) -> int | None:
+    return _env_number(name, "", int) if name in os.environ else None
+
+
 def _env_flag(name: str) -> bool:
     value = os.getenv(name, "0")
     if value not in ("0", "1"):
@@ -350,6 +354,9 @@ class Settings:
     http_auth_mode: str = "trusted-local"
     http_auth_factory: str | None = None
     mcp_tool_mode: str = "typed"
+    evs_starts_per_second: int | None = None
+    cadsr_starts_per_second: int | None = None
+    ssis_starts_per_second: int | None = None
 
     def __post_init__(self) -> None:
         _require_choice("NCI_SIP_PROFILE", self.profile, PROFILES)
@@ -380,6 +387,18 @@ class Settings:
         object.__setattr__(self, "embedding_provider", provider)
         object.__setattr__(self, "embedding_model", model)
         _require_http(self)
+        self.validate_rates()
+
+    def validate_rates(self, *, required: bool = False) -> None:
+        for name, rate in (
+            ("NCI_SIP_EVS_STARTS_PER_SECOND", self.evs_starts_per_second),
+            ("NCI_SIP_CADSR_STARTS_PER_SECOND", self.cadsr_starts_per_second),
+            ("NCI_SIP_SSIS_STARTS_PER_SECOND", self.ssis_starts_per_second),
+        ):
+            if rate is None and not required:
+                continue
+            if type(rate) is not int or rate < 1:
+                raise ValueError(f"{name} must be a positive integer")
 
     @property
     def effective_evs_max_attempts(self) -> int:
@@ -438,6 +457,9 @@ class Settings:
             http_require_index=_env_flag("NCI_SIP_HTTP_REQUIRE_INDEX"),
             http_auth_mode=os.getenv("NCI_SIP_HTTP_AUTH_MODE", "trusted-local"),
             http_auth_factory=_env_optional("NCI_SIP_HTTP_AUTH_FACTORY"),
+            evs_starts_per_second=_env_rate("NCI_SIP_EVS_STARTS_PER_SECOND"),
+            cadsr_starts_per_second=_env_rate("NCI_SIP_CADSR_STARTS_PER_SECOND"),
+            ssis_starts_per_second=_env_rate("NCI_SIP_SSIS_STARTS_PER_SECOND"),
         )
 
 

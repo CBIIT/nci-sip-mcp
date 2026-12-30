@@ -17,7 +17,7 @@ from nci_sip_mcp.bounds import (
 )
 from nci_sip_mcp.config import Settings
 from nci_sip_mcp.errors import correlated
-from nci_sip_mcp.http_client import UpstreamRejectedError
+from nci_sip_mcp.http_client import UpstreamRejectedError, UpstreamUnavailableError
 from nci_sip_mcp.invocation import call
 from nci_sip_mcp.request_policy import Exchange
 from test_http_client import BufferedPolicy, Reply, ServerTestCase
@@ -122,8 +122,7 @@ class DeadlineHttpTest(ServerTestCase):
         response.close = close
 
     def observed_client(self, server, *, advance: float = 0, **options):
-        client = self.client(server, **options)
-        client.sleep = self.clock.sleep
+        client = self.client(server, sleep=self.clock.sleep, **options)
 
         self.advance = advance
         return client
@@ -215,28 +214,39 @@ class DeadlineHttpTest(ServerTestCase):
 
     def test_retry_wait_that_cannot_fit_does_not_sleep_or_send(self):
         """A backoff or Retry-After at or beyond the deadline cannot be shortened."""
-        for delay, backoff, seconds, reply in (
-            ("backoff", 10, 5, Reply(503)),
-            ("backoff", 10, 10, Reply(503)),
-            ("retry-after", 0.25, 6, Reply(429, headers={"Retry-After": "7"})),
-            ("retry-after", 0.25, 7, Reply(429, headers={"Retry-After": "7"})),
+        ordinary = {"surface": "evs", "attempts": 1}
+        for delay, backoff, seconds, reply, refusal, details in (
+            ("backoff", 10, 5, Reply(500), CallDeadlineError, ordinary),
+            ("backoff", 10, 10, Reply(500), CallDeadlineError, ordinary),
+            *(
+                (
+                    "retry-after",
+                    0.25,
+                    seconds,
+                    Reply(429, headers={"Retry-After": "2"}),
+                    UpstreamUnavailableError,
+                    {**ordinary, "status": 429, "retryAfter": "2"},
+                )
+                for seconds in (1, 2)
+            ),
         ):
             with self.subTest(delay=delay, seconds=seconds):
                 self.clock.waits.clear()
                 server = self.serve(reply)
                 # The deadline also bounds the real request, so it leaves the server seconds.
                 client = self.observed_client(server, retry_backoff_seconds=backoff)
-                with deadline_scope(seconds), self.assertRaises(CallDeadlineError) as raised:
+                with deadline_scope(seconds), self.assertRaises(refusal) as raised:
                     client.get_json("/x")
-                self.assertEqual(raised.exception.details, {"surface": "evs", "attempts": 1})
+                self.assertEqual(raised.exception.details, details)
                 self.assertEqual(len(server.seen), 1)
                 self.assertEqual(self.clock.waits, [])
 
     def test_retry_waits_that_fit_return_content_after_full_delays(self):
         """Given time for a backoff or Retry-After, each full wait precedes a retry."""
         for delay, seconds, replies, waits, sends in (
-            ("backoff", 1, (Reply(503),), [0.25], 2),
-            ("retry-after", 8, (Reply(429, headers={"Retry-After": "7"}),), [7.0], 2),
+            ("backoff", 1, (Reply(500),), [0.25], 2),
+            ("backoff and pause", 3, (Reply(503),), [2.0], 2),
+            ("retry-after", 8, (Reply(500, headers={"Retry-After": "7"}),), [7.0], 2),
         ):
             with self.subTest(delay=delay):
                 self.clock.waits.clear()
@@ -250,7 +260,7 @@ class DeadlineHttpTest(ServerTestCase):
 
     def test_expiry_reported_after_an_attempt_prevents_even_a_zero_delay_retry(self):
         """Given an attempt consumes the budget, retry starts no second request."""
-        server = self.serve(Reply(503))
+        server = self.serve(Reply(500))
         client = self.observed_client(server, advance=1, retry_backoff_seconds=0)
         with deadline_scope(1), self.assertRaises(CallDeadlineError) as raised:
             client.get_json("/x")
@@ -260,7 +270,7 @@ class DeadlineHttpTest(ServerTestCase):
 
     def test_sleep_overrun_is_checked_before_the_next_attempt(self):
         """Given a fitting sleep returns late, no request starts after the deadline."""
-        server = self.serve(Reply(503))
+        server = self.serve(Reply(500))  # an overload answer would not leave time for a sleep
         client = self.observed_client(server)
 
         def oversleep(seconds: float) -> None:
@@ -275,8 +285,7 @@ class DeadlineHttpTest(ServerTestCase):
         self.assertEqual(len(server.seen), 1)
 
     def test_final_transient_attempt_expiry_reports_deadline_instead_of_status(self):
-        """Given no retries remain, expiry after the actual failure still owns the error."""
-        server = self.serve(Reply(503))
+        server = self.serve(Reply(500))
         client = self.observed_client(server, advance=1, max_attempts=1)
         with deadline_scope(1), correlated("final-attempt-expiry"):
             result = call("lookup", lambda: client.get_json("/x"))
@@ -290,6 +299,27 @@ class DeadlineHttpTest(ServerTestCase):
                         "Retry later or ask for less work."
                     ),
                     "details": {"surface": "evs", "attempts": 1},
+                    "correlationId": "final-attempt-expiry",
+                }
+            },
+        )
+        self.assertEqual([path for path, _ in server.seen], ["/x"])
+        self.assertEqual(self.clock.waits, [])
+
+    def test_expiry_on_close_keeps_the_final_overload_and_its_advice(self):
+        server = self.serve(Reply(503, headers={"Retry-After": "7"}))
+        client = self.observed_client(server, advance=1, max_attempts=1)
+        with deadline_scope(1), correlated("final-attempt-expiry"):
+            result = call("lookup", lambda: client.get_json("/x"))
+        self.assertEqual(
+            result,
+            {
+                "error": {
+                    "code": "upstream_unavailable",
+                    "message": (
+                        "EVS request failed for /x: HTTP 503 Service Unavailable. Retry later."
+                    ),
+                    "details": {"surface": "evs", "attempts": 1, "status": 503, "retryAfter": "7"},
                     "correlationId": "final-attempt-expiry",
                 }
             },
@@ -436,18 +466,22 @@ class DeadlineHttpTest(ServerTestCase):
                 self.assertEqual(self.clock.waits, [])
 
     def test_slow_http_error_body_expires_and_closes_without_retry_or_rejection(self):
-        """Given an error body drips past expiry, deadline wins over status handling."""
-        for status in (403, 503):
+        """Only overload headers take precedence over expiry during a body read."""
+        ordinary = {"surface": "evs", "attempts": 1}
+        for status, error, details in (
+            (403, CallDeadlineError, ordinary),
+            (503, UpstreamUnavailableError, {**ordinary, "status": 503}),
+        ):
             with self.subTest(status=status):
                 server = self.serve(Reply(status, body=b'{"message":"busy"}'))
                 client = self.observed_client(server)
                 with (
                     self.progress_reads(1),
                     deadline_scope(2),
-                    self.assertRaises(CallDeadlineError) as raised,
+                    self.assertRaises(error) as raised,
                 ):
                     client.get_json("/x")
-                self.assertEqual(raised.exception.details, {"surface": "evs", "attempts": 1})
+                self.assertEqual(raised.exception.details, details)
                 self.assertEqual(self.responses[-1].chunks, [b"{", b'"'])
                 self.assertTrue(self.responses[-1].response.closed)
                 self.assertEqual(len(server.seen), 1)

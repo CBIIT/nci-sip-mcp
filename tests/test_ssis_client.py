@@ -12,6 +12,8 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import parse_qs
 
+from api_limits import Clock
+
 from fakes import FakeResponse
 from nci_sip_acceptance.craft import Recorded, ssis_public_id_projections
 from nci_sip_mcp.config import Settings
@@ -535,7 +537,9 @@ class SSISRetryContractsTest(ServerTestCase):
     def test_a_select_retries_503_with_the_same_form_post(self):
         sparql = self.serve(Reply(503), sparql_reply([]))
         client = SSISClient(Settings(ssis_sparql_url=sparql.url), user_agent=product_user_agent())
-        client.sparql_http.sleep = lambda _: None
+        clock = Clock()
+        self.enterContext(patch("nci_sip_mcp.bounds.monotonic", clock.monotonic))
+        client.sparql_http.sleep = clock.sleep
         self.assertEqual(client.find_data_elements("C1"), [])
         self.assertEqual(
             [(path, headers["content-type"], headers["accept"]) for path, headers in sparql.seen],
@@ -543,3 +547,12 @@ class SSISRetryContractsTest(ServerTestCase):
             * 2,
         )
         self.assertEqual(sparql.bodies, [sparql.bodies[0]] * 2)
+
+    def test_a_select_server_error_is_retried_after_the_quarter_second_backoff(self):
+        sparql = self.serve(Reply(500), sparql_reply([]))
+        client = SSISClient(Settings(ssis_sparql_url=sparql.url), user_agent=product_user_agent())
+        waits = []
+        client.sparql_http.sleep = waits.append
+        client.sparql_http.jitter = lambda low, high: high
+        self.assertEqual(client.find_data_elements("C1"), [])
+        self.assertEqual(waits, [0.25])

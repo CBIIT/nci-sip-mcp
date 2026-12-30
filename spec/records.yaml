@@ -1152,14 +1152,16 @@ error:
          received elements and mark served in withheld
       source: Where the content came from, evs, cadsr or index
     upstream_unavailable:
-      surface: The platform that failed, such as evs; for deadline exhaustion, where known
+      surface: The platform that failed or whose overload recovery blocked the request, such as evs; for deadline exhaustion, where known
       status: The HTTP status of the last failed request, where there was one
       attempts: The number of requests made; for deadline exhaustion, all outbound requests actually started across the call, including retries
       retryAfter: >-
-        The Retry-After the platform sent, returned unchanged only when its complete value
-        matches RFC 9110 Retry-After: 1*DIGIT or HTTP-date (including the two obsolete date
-        forms). A received value not returned is marked retryAfter in withheld; no retry
-        time is converted or invented
+        For an overload pause refusal, the server's remaining pause rounded up to whole
+        seconds as a string, at least "1".
+        For a platform response, return its Retry-After
+        unchanged only when the complete value matches RFC 9110 Retry-After: 1*DIGIT or
+        HTTP-date (including the two obsolete date forms). List retryAfter in withheld for
+        omitted header values, including credential echoes and values with outer spaces or tabs
       redirectTarget: >-
         Applies only to a 3xx refused by the caDSR API, Match or export HTTP client, not to
         other surfaces or controlled transport refusals. An absent `Location` leaves
@@ -1189,7 +1191,9 @@ error:
       reached: >-
         The amount reached; where a response size is bounded and the platform declared no
         length, the limit plus one, since reading stops one byte past the bound. For admission,
-        the count already admitted before the refused invocation.
+        the count already admitted before the refused invocation. For concurrent_api_calls,
+        the number already running in that group. For a configured API rate wait that
+        cannot fit, elapsed milliseconds so far; limit is the call budget in milliseconds.
     capability_unavailable:
       capability: The capability that is not yet available
     cursor_expired:

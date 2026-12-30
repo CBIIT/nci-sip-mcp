@@ -46,6 +46,7 @@ class IncompleteStatusTest(ServerTestCase):
                 with self.assertLogs("nci_sip_mcp", level="DEBUG") as logs:
                     error = self.failure(client, UpstreamUnavailableError)
                 self.assertEqual(error.details["status"], status)
+                self.assertIn(f"failed for /x: HTTP {status} ", str(error))
                 self.assertEqual(len(server.seen), 2)
                 self.assertEqual(
                     self.attempts(logs), [(1, status, "http_status"), (2, status, "http_status")]

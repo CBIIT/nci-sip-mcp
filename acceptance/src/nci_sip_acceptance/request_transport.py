@@ -13,7 +13,12 @@ from urllib.request import Request
 
 from nci_sip_acceptance.request_authorization import TRANSPORT_HEADERS, RequestGrant, destination
 from nci_sip_acceptance.request_budget import AttemptLease, ControlledRun, LogicalRequest
-from nci_sip_mcp.bounds import CallDeadlineError, RequestBudgetError, check_deadline
+from nci_sip_mcp.bounds import (
+    ApiWaitLimitError,
+    CallDeadlineError,
+    RequestBudgetError,
+    check_deadline,
+)
 from nci_sip_mcp.http_client import RequestPolicyError
 from nci_sip_mcp.http_response import (
     FramedHTTPConnection,
@@ -41,7 +46,9 @@ class TransportCleanupError(RequestPolicyError):
 
 
 def _sanitized(error: BaseException) -> Exception | None:
-    if isinstance(error, (RequestPolicyError, CallDeadlineError, RequestBudgetError)):
+    if isinstance(
+        error, (RequestPolicyError, ApiWaitLimitError, CallDeadlineError, RequestBudgetError)
+    ):
         return error
     if isinstance(error, ssl.SSLCertVerificationError):
         return ssl.SSLCertVerificationError("Controlled upstream certificate verification failed.")
@@ -221,11 +228,15 @@ class _Request:
             connection_type = FramedHTTPSConnection if scheme == "https" else FramedHTTPConnection
             connection = connection_type(host, port, timeout=self.run.timeout(timeout_seconds))
             cleanup.append(connection.close)
-            response = lease.transport(on_start, lambda: self._open(connection))
+            response = lease.transport(
+                on_start, lambda: self._open(connection, on_start.timeout_seconds)
+            )
             cleanup.append(response.close)
+            on_start.on_headers(response.status, response.headers.get("Retry-After"))
             return self._read(response, lease, response_limit)
 
-    def _open(self, connection: HTTPConnection) -> HTTPResponse:
+    def _open(self, connection: HTTPConnection, maximum: float) -> HTTPResponse:
+        connection.timeout = self.run.timeout(maximum)
         parts = urlsplit(self.grant.url)
         target = parts.path or "/"
         if "?" in self.grant.url:

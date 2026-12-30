@@ -1,8 +1,9 @@
-"""HTTP serving over the same MCP adapter, with process-local session ownership."""
+"""HTTP serving over the same MCP adapter, with server-local session ownership."""
 
 from __future__ import annotations
 
 import errno
+import inspect
 import json
 import logging
 import re
@@ -35,8 +36,10 @@ from .server import create_mcp
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Iterator
 
+    from mcp.server.auth.middleware.bearer_auth import AuthorizationContext
     from mcp.server.auth.provider import AccessToken, TokenVerifier
     from mcp.server.auth.settings import AuthSettings
+    from mcp.server.streamable_http import StreamableHTTPServerTransport
     from starlette.applications import Starlette
     from starlette.requests import Request
     from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -54,9 +57,12 @@ THREAD_TURN_SECONDS = 0.001
 # Reclaim inactive SDK sessions; the interval is unmeasured. Re-measure client idle
 # durations and session retention before changing it.
 SESSION_IDLE_TIMEOUT_SECONDS = 1800
-# Bound process-local session state; the capacity is unmeasured. Re-measure concurrent
+# Bound each server's session state; the capacity is unmeasured. Re-measure concurrent
 # session counts and per-session memory before changing it.
 MAX_HTTP_SESSIONS = 10_000
+# Two clients plus a reconnect each. Reassess concurrent opens and idle retention per
+# verified principal before changing this policy, not a measured client maximum.
+MAX_HTTP_SESSIONS_PER_PRINCIPAL = 4
 # The body is parsed whole on the thread that serves all requests, before any argument check, and
 # nesting multiplies the entries that one list may have. An entry is an
 # opening bracket or a comma outside text. The largest call the input schemas allow has under 2,000.
@@ -431,6 +437,49 @@ def _readiness_error(context: Context, require_index: bool) -> str | None:
     return None
 
 
+def _limit_session_opens(manager: Any) -> None:
+    """Extend only this manager's admission, under the SDK's existing creation lock."""
+    # Guard these private SDK interfaces at startup. The real-SDK session tests also
+    # exercise the lock, registration before the opening reply, and every removal path.
+    try:
+        lock = type(manager._session_creation_lock)
+        owners = manager._session_owners
+        admit: Callable[[AuthorizationContext | None], StreamableHTTPServerTransport | None] = (
+            manager._admit_session
+        )
+    except AttributeError as exc:
+        raise RuntimeError(f"Incompatible MCP {exc.name}") from None
+    if not (hasattr(lock, "__aenter__") and hasattr(lock, "__aexit__")):
+        raise RuntimeError("Incompatible MCP _session_creation_lock")
+    if not isinstance(owners, dict):
+        raise RuntimeError("Incompatible MCP _session_owners")
+    try:
+        inspect.signature(admit).bind(None)
+    except TypeError, ValueError:
+        raise RuntimeError("Incompatible MCP _admit_session") from None
+    if inspect.iscoroutinefunction(admit):
+        raise RuntimeError("Expected synchronous MCP _admit_session")
+
+    def limited(requestor: AuthorizationContext | None) -> StreamableHTTPServerTransport | None:
+        if requestor is not None:
+            count = sum(owner == requestor for owner in owners.values())
+            if count >= MAX_HTTP_SESSIONS_PER_PRINCIPAL:
+                return None  # Same SDK 503 as the total cap. No second counter to release.
+        return admit(requestor)
+
+    manager._admit_session = limited
+
+
+def _guard_requests(manager: Any, settings: Settings) -> None:
+    # Inside the SDK's body limit, before its session handling.
+    limited = manager.asgi_app
+    if settings.http_sessions == "stateful":
+        if settings.http_auth_mode == "required":
+            _limit_session_opens(manager)
+        limited.app = InitializeLimit(SessionRequestGuard(limited.app))
+    limited.app = EntryLimit(limited.app)
+
+
 def create_http_app(
     settings: Settings,
     *,
@@ -449,11 +498,15 @@ def create_http_app(
         from .http_auth import configured_auth
 
         integration = configured_auth(settings)
+        settings.validate_rates(required=True)
         auth = integration.auth
         token_verifier = integration.token_verifier
         authority_resolver = integration.authority_resolver
     token_verifier = _owner_verifier(settings, token_verifier, authority_resolver)
-    context = context or Context(settings)
+    if context is None:
+        context = Context(settings)
+    elif settings.http_auth_mode == "required":
+        context.require_rates(settings)
     mcp = create_mcp(
         settings,
         context=context,
@@ -474,11 +527,7 @@ def create_http_app(
         session_idle_timeout=SESSION_IDLE_TIMEOUT_SECONDS,
         max_sessions=MAX_HTTP_SESSIONS,
     )
-    # Inside the SDK's body limit, before its session handling.
-    limited = mcp.session_manager.asgi_app
-    if settings.http_sessions == "stateful":
-        limited.app = InitializeLimit(SessionRequestGuard(limited.app))
-    limited.app = EntryLimit(limited.app)
+    _guard_requests(mcp.session_manager, settings)
 
     async def health(request: Any) -> JSONResponse:
         return JSONResponse({"status": "ok"})

@@ -25,6 +25,7 @@ from .validation import (
 )
 
 if TYPE_CHECKING:
+    from .api_starts import ApiStarts
     from .release import ReleaseContext
 
 SOURCE_VOCABULARIES = {"ncit": "NCI Thesaurus"}
@@ -434,10 +435,12 @@ class EVSClient:
         retry_backoff_seconds: float = 0.25,
         max_response_bytes: int = 10 * 1024 * 1024,
         license_key: str | None = None,
+        starts: ApiStarts | None = None,
     ) -> None:
         self.http = HttpClient(
             base_url,
             label="EVS",
+            starts=starts,
             timeout_seconds=timeout_seconds,
             max_attempts=max_attempts,
             retry_backoff_seconds=retry_backoff_seconds,

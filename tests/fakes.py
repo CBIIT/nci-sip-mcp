@@ -228,7 +228,7 @@ class ServerTestCase(unittest.TestCase):
         server.url = f"http://127.0.0.1:{server.server_port}"
         return server
 
-    def client(self, server, **options):
+    def client(self, server, *, sleep=None, **options):
         settings = {
             "label": "EVS",
             "timeout_seconds": 5,
@@ -238,8 +238,13 @@ class ServerTestCase(unittest.TestCase):
             "size_bound": "BOUND",
         } | options
         client = HttpClient(server.url, **settings, user_agent=product_user_agent())
-        self.waits = []
-        client.sleep = self.waits.append
+        # An overload hold uses an absolute monotonic expiry. Recording a sleep without
+        # advancing the same clock would make the next attempt wait all over again.
+        if sleep is None:
+            self.waits = []
+            self.enterContext(patch("nci_sip_mcp.bounds.monotonic", lambda: sum(self.waits)))
+            sleep = self.waits.append
+        client.sleep = sleep
         client.jitter = lambda low, high: high
         return client
 

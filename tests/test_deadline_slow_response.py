@@ -62,7 +62,7 @@ class SlowResponseDeadlineTest(ServerTestCase):
         }
         for name, (start, drip) in cases.items():
             with self.subTest(name), SlowSource(start, drip) as source:
-                client = self.client(source, timeout_seconds=2, max_attempts=1)
+                client = self.client(source, timeout_seconds=2, max_attempts=1, sleep=time.sleep)
                 began = time.monotonic()
                 with deadline_scope(DEADLINE_SECONDS), self.assertRaises(CallDeadlineError):
                     client.get_json("/slow")

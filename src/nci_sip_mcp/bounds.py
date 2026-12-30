@@ -25,6 +25,21 @@ class CallDeadlineError(PlatformError):
         )
 
 
+class ApiWaitLimitError(PlatformError):
+    """An API start was refused. Unlike traversal expiry this is never partial."""
+
+    @classmethod
+    def rate(cls, deadline: Deadline) -> ApiWaitLimitError:
+        limit, elapsed, _ = deadline.figures()
+        return cls(
+            "bound_exceeded",
+            "The upstream API wait exceeds the call budget. Retry later or ask for less work.",
+            bound="deadline",
+            limit=limit,
+            reached=elapsed,
+        )
+
+
 class ToolAttemptLimitError(PlatformError):
     """The shared tool ceiling refused an attempt before transport entry."""
 
@@ -54,12 +69,15 @@ class Deadline:
         if self.remaining() <= wait:
             raise CallDeadlineError(self.attempts, self.surface, self.figures())
 
-    def request(self, surface: str) -> None:
-        self.surface = surface
-        self.check()
+    def check_attempt_limit(self) -> None:
         if self.tool_call and self.attempts >= MAX_TRAVERSAL_REQUESTS:
             # Do not let a local traversal handler convert this refusal to a partial result.
             raise ToolAttemptLimitError(self.attempts)
+
+    def request(self, surface: str) -> None:
+        self.surface = surface
+        self.check()
+        self.check_attempt_limit()
         self.attempts += 1
 
     def figures(self) -> tuple[int, int, int]:
@@ -84,8 +102,9 @@ def deadline_description(seconds: float) -> str:
         f"Call elapsed-time budget: {seconds:g} s by default, shared across upstream work. "
         "A stalled body read may overrun by its open-time socket timeout, capped by "
         "NCI_SIP_TIMEOUT_SECONDS (NCI_SIP_MATCH_TIMEOUT_SECONDS for matching); DNS/connection "
-        "setup is not a hard real-time cutoff. Parent/child hierarchy and neighborhood walks "
-        "preserve verified partial results without nextCursor: the first bound remains, else "
+        "setup is not a hard real-time cutoff. Except on API wait refusals or overload, "
+        "parent/child hierarchy and neighborhood walks preserve verified partial results "
+        "without nextCursor: the first bound remains, else "
         "truncation.bound is deadline with limit/reached in ms; before a verified start, "
         "upstream_unavailable. Ask for less depth/fewer kinds or retry."
     )

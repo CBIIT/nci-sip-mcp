@@ -14,6 +14,22 @@ Changes until then are development under the plan and need no approval reference
 under construction: the per-tool tests, the protocol gates, the prompts and resources, and the
 fixture set pinned to NCIt 26.09d.
 
+- Review of 29 December 2026 (A5.4): clarify that API wait refusals and overloads (A5.10)
+  return errors rather than partial walks on deadline expiry. No fixture change.
+- Review of 29 December 2026 (A5.10, X-16): allow eight upstream requests in flight per
+  API group. Start at the full configured rate; after a pause double the allowance from
+  one each second by elapsed time, or reopen immediately if unset. Preserve the overload
+  on a later rate refusal or deadline expiry. An eligible retry may wait up to two seconds
+  with a deadline or 60 seconds without one. The existing X-16 fixture check is unchanged.
+- Review of 29 December 2026 (A5.10, A5.11, X-16, get_concept_neighborhood-5): rates,
+  pauses and session caps apply per server. Bound each overload pause at 180 seconds and
+  give whole-second retry guidance. Controlled providers read the timeout at admission.
+  Give each traversal attempt-count case a fresh server even within a shared remote scenario,
+  so a preceding overload cannot suppress its requests. The assertions are unchanged.
+- Owner decision of 29 December 2026 (#1481, #1482; A5.10, A5.11, X-16): share API starts
+  and overload pauses across callers, superseding the single-request X-16 wording below.
+  Cap governed session openings per verified principal. Controlled exchanges refresh their
+  timeout after a wait. The existing X-16 retry check remains; offline tests cover sharing.
 - Review of 29 December 2026 (#1478): fixture-only checks for get_data_element-2 pin
   question matches to their eligible version and exclude other IDs from ambiguity. X-3
   now also checks an off-page member conflict with a matching ValueSet. Recordings unchanged.
