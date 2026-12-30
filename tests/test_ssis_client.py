@@ -547,3 +547,12 @@ class SSISRetryContractsTest(ServerTestCase):
             * 2,
         )
         self.assertEqual(sparql.bodies, [sparql.bodies[0]] * 2)
+
+    def test_a_select_server_error_is_retried_after_the_quarter_second_backoff(self):
+        sparql = self.serve(Reply(500), sparql_reply([]))
+        client = SSISClient(Settings(ssis_sparql_url=sparql.url), user_agent=product_user_agent())
+        waits = []
+        client.sparql_http.sleep = waits.append
+        client.sparql_http.jitter = lambda low, high: high
+        self.assertEqual(client.find_data_elements("C1"), [])
+        self.assertEqual(waits, [0.25])

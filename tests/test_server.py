@@ -1771,6 +1771,20 @@ class ServerTest(ServerFixture):
         search_contract = description.split("Call elapsed-time budget:", 1)[0]
         self.assertNotIn("truncation", search_contract)
 
+    def test_deadline_bound_tools_publish_the_whole_call_budget_contract(self, _):
+        tools = {tool.name: tool for tool in self.session(lambda client: client.list_tools()).tools}
+        self.assertIn(
+            "\n\nCall elapsed-time budget: 50 s by default, shared across upstream work. "
+            "A stalled body read may overrun by its open-time socket timeout, capped by "
+            "NCI_SIP_TIMEOUT_SECONDS (NCI_SIP_MATCH_TIMEOUT_SECONDS for matching); DNS/connection "
+            "setup is not a hard real-time cutoff. Except on API wait refusals or overload, "
+            "parent/child hierarchy and neighborhood walks preserve verified partial results "
+            "without nextCursor: the first bound remains, else "
+            "truncation.bound is deadline with limit/reached in ms; before a verified start, "
+            "upstream_unavailable. Ask for less depth/fewer kinds or retry.\n",
+            tools["search_concepts"].description,
+        )
+
     def test_protected_cadsr_tools_state_the_credential_requirement_and_no_other_tool_does(self, _):
         requirement = (
             "a caDSR credential accepted by the configured endpoint; the staging endpoint also "

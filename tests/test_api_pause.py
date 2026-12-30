@@ -264,6 +264,17 @@ class RecoveryTest(PausedApiTestCase):
                 self.read()
         self.assertEqual(self.wire.offsets(expiry), [0.75, 1, 1.75, 2, 2])
 
+    def test_the_recovery_ramp_never_exceeds_the_configured_rate(self):
+        self.restarted({"evs": 3}, **ONCE)
+        self.fail_once(refused(503))
+        self.advance_pause(2)
+        expiry = self.clock.now
+        self.clock.advance(2)
+        self.wire.starts.clear()
+        for _ in range(4):
+            self.read()
+        self.assertEqual(self.wire.offsets(expiry), [2, 2, 2, 3])
+
     def test_only_a_late_overload_extends_an_existing_pause(self):
         for status, remaining in ((503, 2), (500, 1), (200, 1)):
             with self.subTest(status=status):

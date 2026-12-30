@@ -1055,7 +1055,18 @@ def test_selected_derivation_uses_retained_source_without_refetching_it(
         assert derived["request"] == {"surface": "evs", "method": "GET", "path": "/derived"}
 
 
-@pytest.mark.parametrize("kind", ["redirect", "large-error", "interrupted", "bounded-error"])
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "redirect",
+        "large-error",
+        "interrupted",
+        "bounded-error",
+        "first-redirect-status",
+        "large-redirect",
+        "first-error-status",
+    ],
+)
 def test_complete_error_is_recorded_but_redirects_and_uncertified_bodies_are_refused(
     tmp_path, monkeypatch, capsys, kind
 ):
@@ -1068,28 +1079,36 @@ def test_complete_error_is_recorded_but_redirects_and_uncertified_bodies_are_ref
             b"HTTP/1.1 404 Test\r\nContent-Type: application/json\r\nContent-Length: 1000\r\n\r\n{}"
         ),
         "bounded-error": reply(b"{}" + b" " * (ERROR_BYTES - 3), 404),
+        "first-redirect-status": reply(b"{}", 300),
+        "large-redirect": reply(b"{}" + b" " * (ERROR_BYTES - 2), 300),
+        "first-error-status": reply(b"{}", 400),
     }
+    status = {"redirect": 302, "first-redirect-status": 300, "large-redirect": 300}
+    status |= {"first-error-status": 400}
+    recorded = kind in {"bounded-error", "first-error-status"}
     with WireReceiver([reply(release()), responses[kind]]) as receiver:
         root = tmp_path / "fixtures"
         root.mkdir()
         policy = inputs(root, receiver.origin)
         manifest = root / "manifest.yaml"
         section = yaml.safe_load(manifest.read_text())
-        section["record"]["requests"][0]["status"] = 302 if kind == "redirect" else 404
+        section["record"]["requests"][0]["status"] = status.get(kind, 404)
         manifest.write_text(yaml.safe_dump(section))
         before = saved(root)
         result = invoke(
             monkeypatch, root, policy, "--surface", "evs", "--request", "recorded/evs/selected.json"
         )
-        assert result == (0 if kind == "bounded-error" else REFUSED_EXIT)
+        assert result == (0 if recorded else REFUSED_EXIT)
         assert [request[1] for request in receiver.requests] == [PIN_QUERY, "/selected"]
-        if kind == "bounded-error":
+        if recorded:
             document = json.loads((root / "recorded/evs/selected.json").read_bytes())
             assert document["response"]["body"] == {}
-            assert len(base64.b64decode(document["raw_body"], validate=True)) == ERROR_BYTES - 1
+            size = ERROR_BYTES - 1 if kind == "bounded-error" else 2
+            assert len(base64.b64decode(document["raw_body"], validate=True)) == size
             assert capsys.readouterr().err == ""
         else:
-            reason = "redirects are refused" if kind == "redirect" else "response is incomplete"
+            redirect = kind in {"redirect", "first-redirect-status"}
+            reason = "redirects are refused" if redirect else "response is incomplete"
             assert capsys.readouterr().err == f"Recording failed: recording {reason}.\n"
             assert saved(root) == before
 

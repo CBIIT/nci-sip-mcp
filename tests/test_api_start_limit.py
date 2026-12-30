@@ -22,6 +22,7 @@ from api_limits import (
 from fakes import captured, records
 from nci_sip_mcp.api_starts import ApiStarts
 from nci_sip_mcp.bounds import Budget, budgeted, deadline_scope
+from nci_sip_mcp.cadsr import CaDSRClient
 from nci_sip_mcp.context import Context
 from nci_sip_mcp.evs import EVSClient
 from nci_sip_mcp.http_client import UpstreamError
@@ -324,6 +325,11 @@ class StartLimitSettingsTest(LimitedApiTestCase):
             evs = EVSClient(settings.evs_base_url, starts=ApiStarts(rate), user_agent="test")
             with self.subTest(rate=rate), self.assertRaisesRegex(ValueError, RATE_SETTINGS["evs"]):
                 Context(settings, evs=evs)
+
+    def test_an_unset_rate_does_not_stop_checking_the_rates_that_are_set(self):
+        cadsr = CaDSRClient(self.configured({"cadsr": 5}), user_agent="test")
+        with self.assertRaisesRegex(ValueError, RATE_SETTINGS["cadsr"]):
+            Context(self.configured({"cadsr": 4}), cadsr=cadsr)
 
     def test_governed_http_refuses_separate_allowances_even_at_the_same_rate(self):
         settings = self.configured(PILOT_RATES, **GOVERNED)

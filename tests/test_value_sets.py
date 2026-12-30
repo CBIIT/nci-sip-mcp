@@ -301,6 +301,7 @@ class FHIRTransportSettingsTest(ServerFixture):
             context.fhir.get_json("/ValueSet/$expand")
         self.assertEqual(raised.exception.details["attempts"], 2)
         self.assertEqual(raised.exception.details["surface"], "evs_fhir")
+        self.assertTrue(str(raised.exception).startswith("EVS_FHIR request failed for "))
 
     def test_fhir_response_limit_uses_configured_bytes(self):
         context = self.fhir_context()

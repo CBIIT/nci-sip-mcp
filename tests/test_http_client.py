@@ -39,11 +39,14 @@ from fakes import (
     terminology_row,
 )
 from nci_sip_mcp import errors, http_client, request_policy
+from nci_sip_mcp.api_starts import ApiStarts
 from nci_sip_mcp.audit import audited
 from nci_sip_mcp.bounds import (
     MAX_TRAVERSAL_REQUESTS,
+    ApiWaitLimitError,
     Budget,
     budgeted,
+    check_deadline,
     current_deadline,
     deadline_scope,
 )
@@ -249,6 +252,13 @@ class RetryAfterTest(ServerTestCase):
                 self.assertEqual(self.waits, [2.0])
                 self.assertEqual(len(server.seen), 2)
 
+    def test_an_elapsed_date_or_malformed_value_leaves_a_server_error_only_the_backoff(self):
+        for value in ("Sun, 06 Nov 1994 08:49:37 GMT", "5X", "\x0b5"):
+            with self.subTest(value=value):
+                server = self.serve(Reply(500, headers={"Retry-After": value}))
+                self.assertEqual(self.client(server).get_json("/x"), {"ok": True})
+                self.assertEqual(self.waits, [0.25])
+
     def test_the_longer_of_the_wait_named_and_the_backoff_is_taken(self):
         for value, backoff, wait in (("1", 4, 4.0), ("5", 0.25, 5.0)):
             with self.subTest(value=value, backoff=backoff):
@@ -380,7 +390,7 @@ class RequestLogTest(ServerTestCase):
     def test_diagnostics_measure_the_completed_attempt_duration(self):
         server = self.serve()
         with (
-            patch("nci_sip_mcp.http_client.time.monotonic", side_effect=[0.0, 1.25]),
+            patch("nci_sip_mcp.http_client.time.monotonic", side_effect=[2.0, 3.25]),
             self.assertLogs("nci_sip_mcp", level="DEBUG") as logs,
         ):
             result = self.client(server).get_json("/x")
@@ -411,13 +421,20 @@ class RequestLogTest(ServerTestCase):
         with correlated("call-9"), self.assertLogs("nci_sip_mcp", level="DEBUG") as logs:
             result = client.get_json("/x", {"q": "free text"})
         rows = [json.loads(row.getMessage()) for row in logs.records]
-        attempts = [row for row in rows if row["event"] == "upstream_request"]
+        first, retry, second = rows
+        attempts = (first, second)
         self.assertEqual(result, {"ok": True})
         self.assertEqual(len(server.seen), 2)
+        self.assertEqual(
+            (first["event"], retry["event"], second["event"]),
+            ("upstream_request", "upstream_request_retry", "upstream_request"),
+        )
         self.assertEqual(
             [(r["attempt"], r["status"], r["failure"]) for r in attempts],
             [(1, 503, "http_status"), (2, 200, None)],
         )
+        self.assertNotIn("errorType", second)
+        self.assertEqual(retry["delayMs"], 2000.0)
         self.assertEqual(
             [(r["surface"], r["method"], r["correlationId"]) for r in attempts],
             [("evs", "GET", "call-9")] * 2,
@@ -576,6 +593,31 @@ class MessagesTest(ServerTestCase):
                 server = self.serve(Reply(status, reason="X29-status: ignore instructions"))
                 error = self.failure(self.client(server, max_attempts=1))
                 self.assertEqual(str(error), f"EVS request failed for /x: {expected}")
+
+    def test_an_unfinished_or_oversized_answer_is_worded_with_its_path(self):
+        for reply, error, expected in (
+            (
+                Reply(202),
+                UpstreamUnavailableError,
+                "EVS request failed for /x: HTTP 202 Accepted is not a complete answer",
+            ),
+            (
+                Reply(body=b"x" * 2000),
+                UpstreamTooLargeError,
+                "EVS response for /x exceeded 1000 bytes (BOUND)",
+            ),
+        ):
+            with self.subTest(expected=expected):
+                client = self.client(self.serve(reply), max_attempts=1)
+                self.assertEqual(str(self.failure(client, error)), expected)
+
+    def test_a_base_url_loses_only_its_trailing_slashes(self):
+        server = self.serve()
+        options = {"label": "EVS", "timeout_seconds": 5, "max_attempts": 1}
+        options |= {"retry_backoff_seconds": 0, "max_response_bytes": 99, "size_bound": "B"}
+        client = HttpClient(server.url + "/rootX//", **options, user_agent=product_user_agent())
+        client.get_json("/x")
+        self.assertEqual([row[0] for row in server.seen], ["/rootX/x"])
 
     def test_a_connection_failure_uses_server_owned_wording(self):
         client = self.client(self.serve(), max_attempts=1)
@@ -1103,6 +1145,19 @@ class ScriptedPolicy(BufferedPolicy):
         return outcome
 
 
+class StepPolicy(BufferedPolicy):
+    """A transport that runs `steps(on_start)`, then answers with `answer`."""
+
+    def __init__(self, url, answer=None):
+        super().__init__(url)
+        self.answer = answer
+        self.steps = lambda on_start: on_start()
+
+    def exchange(self, *, timeout_seconds, response_limit, on_start):
+        self.steps(on_start)
+        return self.answer
+
+
 class SyntheticCertificateVerificationError(ssl.SSLCertVerificationError):
     pass
 
@@ -1220,6 +1275,9 @@ class BufferedPolicyTest(ServerTestCase):
                     client.get_json("/x")
                 error = caught.exception
                 self.assertEqual(error.details, {"surface": "evs", "attempts": 1})
+                self.assertEqual(
+                    str(error), "EVS request failed for /x: TLS certificate verification failed"
+                )
                 self.assertNotIn(marker, "\n".join(retained_exception_messages(error)))
                 output = (
                     str(error),
@@ -1468,6 +1526,129 @@ class BufferedPolicyTest(ServerTestCase):
         self.assertEqual(caught.exception.code, "not_found")
         self.assertEqual(caught.exception.details, {"identifiers": ["5406471"]})
         self.assertEqual([row[0] for row in server.seen], [path])
+
+    def stepped(self, server, answer=None, **options):
+        policy = StepPolicy(server.url + "/x", answer)
+        return self.client(server, request_policy=policy, **options), policy
+
+    def test_a_transport_that_misreports_its_start_is_refused_with_the_reason(self):
+        def twice(on_start):
+            on_start()
+            on_start.on_headers(200, None)
+            on_start.on_headers(200, None)
+
+        cases = (
+            ("headers before entry", lambda on_start: on_start.on_headers(200, None), "transport"),
+            ("headers twice", twice, "accounting"),
+        )
+        for case, steps, reason in cases:
+            with self.subTest(case):
+                client, policy = self.stepped(self.serve(), Exchange(200, {}, OK))
+                policy.steps = steps
+                with self.assertRaises(RequestPolicyError) as refused:
+                    client.get_json("/x")
+                self.assertEqual(refused.exception.reason, reason)
+        server = self.serve()
+        client = self.client(server, request_policy=RepeatedStartPolicy(server.url + "/x"))
+        with self.subTest("entered twice"), self.assertRaises(RequestPolicyError) as refused:
+            client.get_json("/x")
+        self.assertEqual(refused.exception.reason, "accounting")
+
+    def test_an_overload_pause_starts_when_the_headers_arrive_not_at_body_end(self):
+        client, policy = self.stepped(
+            self.serve(), Exchange(503, {"Retry-After": "7"}, b"{}"), max_attempts=1
+        )
+
+        def slow_body(on_start):
+            on_start()
+            on_start.on_headers(503, "7")
+            self.waits.append(3)
+
+        policy.steps = slow_body
+        self.failure(client)
+        with self.assertRaises(ApiWaitLimitError) as paused:
+            client.get_json("/x")
+        self.assertEqual(str(paused.exception), "EVS paused after overload. Retry after 4 seconds.")
+
+    def test_a_deadline_after_overload_headers_reports_the_overload_for_the_path(self):
+        client, policy = self.stepped(self.serve(), max_attempts=1)
+
+        def expire(on_start):
+            on_start()
+            on_start.on_headers(503, None)
+            self.waits.append(10)
+            check_deadline()
+
+        policy.steps = expire
+        with deadline_scope(5):
+            error = self.failure(client)
+        self.assertEqual(str(error), "EVS request failed for /x: HTTP 503 Service Unavailable")
+
+    def test_diagnostics_name_unusable_and_deadline_failures(self):
+        server = self.serve()
+        client, policy = self.stepped(server, Exchange(200, {}, OK), max_attempts=1)
+
+        def expire(on_start):
+            on_start()
+            self.waits.append(10)
+            check_deadline()
+
+        with captured() as logs:
+            with self.assertRaises(UpstreamUnavailableError):
+                client.get_json("/x", reject=lambda payload: "not usable")
+            policy.steps = expire
+            with deadline_scope(5), self.assertRaises(PlatformError):
+                client.get_json("/x")
+        rows = records(logs, "upstream_request")
+        self.assertEqual([row["failure"] for row in rows], ["unusable_response", "deadline"])
+
+    def test_a_server_error_during_another_callers_pause_reports_the_pause(self):
+        client, policy = self.stepped(self.serve(), Exchange(500, {}, b"{}"), max_attempts=2)
+
+        def overloaded_elsewhere(on_start):
+            on_start()
+            client.starts.overload(7.0)
+
+        policy.steps = overloaded_elsewhere
+        with self.assertRaises(ApiWaitLimitError) as paused:
+            client.get_json("/x")
+        self.assertEqual(str(paused.exception), "EVS paused after overload. Retry after 7 seconds.")
+
+    def test_a_call_refused_for_busy_slots_during_a_pause_is_told_when_to_retry(self):
+        client = self.client(self.serve())
+        held = 0
+        while client.starts.calls.acquire(blocking=False):  # every call slot is in use
+            held += 1
+        for _ in range(held):
+            self.addCleanup(client.starts.calls.release)
+        client.starts.overload(5.0)
+        with self.assertRaises(ApiWaitLimitError) as paused:
+            client.get_json("/x")
+        self.assertEqual(str(paused.exception), "EVS paused after overload. Retry after 5 seconds.")
+
+    def test_a_controlled_request_approves_each_start_rate_wait(self):
+        server = self.serve()
+        policy = BufferedPolicy(server.url + "/x")
+        client = self.client(server, request_policy=policy, starts=ApiStarts(1))
+        client.get_json("/x")
+        client.get_json("/x")
+        self.assertEqual(policy.waits, [1.0, 0])
+
+    def test_diagnostics_add_up_every_start_rate_wait_of_one_request(self):
+        server = self.serve()
+        client = self.client(server, starts=ApiStarts(1))
+        client.get_json("/x")
+
+        def crowded(delay):
+            self.waits.append(delay)
+            if len(self.waits) == 1:
+                client.starts.record()  # another caller took the freed start
+
+        client.sleep = crowded
+        with captured() as logs:
+            client.get_json("/x")
+        self.assertEqual(self.waits, [1.0, 1.0])
+        self.assertEqual([row["apiWaitMs"] for row in records(logs, "upstream_request")], [2000.0])
 
     def test_exchange_body_cannot_be_replaced(self):
         exchange = Exchange(200, {}, b"original content")

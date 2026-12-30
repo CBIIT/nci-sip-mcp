@@ -46,3 +46,7 @@ class ApiWaitErrorTest(LimitedApiTestCase):
         error = second["error"]
         self.assertEqual(error["code"], "bound_exceeded")
         self.assertEqual(error["details"], {"bound": "deadline", "limit": 250, "reached": 0})
+        self.assertEqual(
+            error["message"],
+            "The upstream API wait exceeds the call budget. Retry later or ask for less work.",
+        )

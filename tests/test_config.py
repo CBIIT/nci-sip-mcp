@@ -165,6 +165,7 @@ class SettingsTest(unittest.TestCase):
             ("NCI_SIP_TIMEOUT_SECONDS", "inf"),
             ("NCI_SIP_TIMEOUT_SECONDS", "1e300"),
             ("NCI_SIP_TIMEOUT_SECONDS", "soon"),
+            ("NCI_SIP_CALL_DEADLINE_SECONDS", "0"),
             ("NCI_SIP_EVS_MAX_ATTEMPTS", "0"),
             ("NCI_SIP_EVS_MAX_ATTEMPTS", "three"),
             ("NCI_SIP_EVS_MAX_ATTEMPTS", "3.0"),
@@ -190,6 +191,12 @@ class SettingsTest(unittest.TestCase):
                     self.assertEqual(
                         str(raised.exception), f"{variable} must be {kind}, not {value!r}"
                     )
+                exact = {
+                    "NCI_SIP_INDEX_BATCH_SIZE": "NCI_SIP_INDEX_BATCH_SIZE must be at least 1",
+                    "NCI_SIP_LOG_LEVEL": "NCI_SIP_LOG_LEVEL must be a standard logging level",
+                }
+                if variable in exact:
+                    self.assertEqual(str(raised.exception), exact[variable])
 
         for variable in BASE_URL_VARIABLES:
             for value in (
@@ -223,6 +230,14 @@ class SettingsTest(unittest.TestCase):
             ),
             (10, 0.0, 3600.0, 1024**3, 1),
         )
+        self.assertEqual(
+            settings_from(NCI_SIP_EVS_MAX_RESPONSE_BYTES="1").evs_max_response_bytes, 1
+        )
+
+    def test_every_standard_logging_level_is_accepted_in_any_case(self):
+        for level in ("critical", "ERROR", "Warning", "info", "DEBUG"):
+            with self.subTest(level):
+                self.assertEqual(settings_from(NCI_SIP_LOG_LEVEL=level).log_level, level.upper())
 
     def test_environment_evs_base_urls_are_validated_and_trimmed(self):
         for url in (
@@ -320,7 +335,7 @@ class ProfileAndChannelTest(unittest.TestCase):
             with self.subTest(variable=variable, value=value):
                 with self.assertRaises(ValueError) as raised:
                     settings_from(**{variable: value})
-                self.assertIn(variable, str(raised.exception))
+                self.assertRegex(str(raised.exception), rf"\b{variable}\b")
 
     def test_match_timeout_is_validated_like_the_timeout(self):
         self.assertEqual(
@@ -330,7 +345,7 @@ class ProfileAndChannelTest(unittest.TestCase):
             with self.subTest(value):
                 with self.assertRaises(ValueError) as raised:
                     settings_from(NCI_SIP_MATCH_TIMEOUT_SECONDS=value)
-                self.assertIn("NCI_SIP_MATCH_TIMEOUT_SECONDS", str(raised.exception))
+                self.assertRegex(str(raised.exception), r"\bNCI_SIP_MATCH_TIMEOUT_SECONDS\b")
 
     def test_exclusion_role_codes_are_a_list_of_role_codes(self):
         settings = settings_from(NCI_SIP_EXCLUSION_ROLE_CODES="R135, R201")
@@ -340,7 +355,7 @@ class ProfileAndChannelTest(unittest.TestCase):
             with self.subTest(value):
                 with self.assertRaises(ValueError) as raised:
                     settings_from(NCI_SIP_EXCLUSION_ROLE_CODES=value)
-                self.assertIn("NCI_SIP_EXCLUSION_ROLE_CODES", str(raised.exception))
+                self.assertRegex(str(raised.exception), r"\bNCI_SIP_EXCLUSION_ROLE_CODES\b")
 
 
 class UpstreamUrlSetTest(unittest.TestCase):
