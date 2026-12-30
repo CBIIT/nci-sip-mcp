@@ -260,12 +260,12 @@ class ServerStartupTest(unittest.TestCase):
         ):
             create_mcp(Settings())
 
-        self.assertIn("'server' extra", str(raised.exception))
-        self.assertIn(
-            "https://github.com/CBIIT/nci-sip-mcp/blob/main/CONTRIBUTING.md#set-up",
+        self.assertEqual(
             str(raised.exception),
+            "The MCP server needs the 'server' extra, which installs mcp>=2,<3. "
+            f"Import failed: {raised.exception.__cause__}; checkout setup: "
+            "https://github.com/CBIIT/nci-sip-mcp/blob/main/CONTRIBUTING.md#set-up",
         )
-        self.assertIn(f"Import failed: {raised.exception.__cause__}", str(raised.exception))
 
     def test_sdk_session_without_the_connection_seam_fails_at_startup(self, _):
         def renamed(self, *args, **kwargs):
@@ -366,6 +366,13 @@ class CompactToolTest(ServerFixture):
         self.enterContext(isolated_admission())
         with patch.dict(os.environ, {"NCI_SIP_MCP_TOOL_MODE": "compact"}, clear=True):
             self.settings = replace(Settings.from_env(), data_dir=self.settings.data_dir)
+
+    def test_the_search_tool_schema_refuses_unknown_arguments(self):
+        async def listed(client):
+            return await client.list_tools()
+
+        search = next(tool for tool in self.session(listed).tools if tool.name == "search_tools")
+        self.assertIs(search.input_schema["additionalProperties"], False)
 
     def test_only_dispatch_is_listed_and_native_calls_are_platform_errors(self):
         async def interact(client):
