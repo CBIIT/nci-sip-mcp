@@ -9,8 +9,9 @@ operators when the server shortens an API's requested pause.
 
 ## Upgrade
 
-No action required. Defaults are unchanged. See the QUICKSTART administrator limits
-before changing a setting or its optional AWS profile field.
+Defaults are unchanged. If you supply clients or a context, their API limits must match
+the server settings on every transport. See the QUICKSTART administrator limits before
+changing a setting or its optional AWS profile field.
 
 ## Security
 

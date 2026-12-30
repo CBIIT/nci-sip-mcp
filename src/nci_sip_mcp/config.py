@@ -42,6 +42,9 @@ MAX_RESPONSE_BYTES = 1024**3
 # Two clients plus a reconnect each. Reassess concurrent opens and idle retention per
 # verified principal before changing this policy, not a measured client maximum.
 MAX_HTTP_SESSIONS_PER_PRINCIPAL = 4
+# Leave 8 of AnyIO's 40 default worker tokens for /ready and other server work.
+# This is a judgement, not a measurement. Reassess readiness under sustained load.
+MAX_MCP_WORKERS = 32
 
 
 def _has_plain_characters(value: str) -> bool:
@@ -285,9 +288,8 @@ def _require_authorities(name: str, values: tuple[str, ...], *, origin: bool) ->
 
 
 def _require_limits(settings: Settings) -> None:
-    # Above AnyIO's 40 worker tokens, admitted calls could silently queue.
     for name, value, low, high in (
-        ("NCI_SIP_MAX_CONCURRENT_CALLS", settings.max_concurrent_calls, 1, 40),
+        ("NCI_SIP_MAX_CONCURRENT_CALLS", settings.max_concurrent_calls, 1, MAX_MCP_WORKERS),
         (
             "NCI_SIP_API_MAX_CONCURRENT_CALLS",
             settings.api_max_concurrent_calls,

@@ -99,14 +99,17 @@ A5:
       All callers of one server share one rolling second of outbound starts per API group:
       EVS REST and FHIR; caDSR API, Match and export; Shared SI SPARQL. Count each entered
       attempt, including retries, failed connections and index work, never a refusal. Governed
-      HTTP requires three positive integer rates. Clients supplied at construction must
-      share the configured rate for their group. Independently embedded servers in one
-      process have separate rates and pauses. A configured group starts at its full rate.
+      HTTP requires three positive integer rates. On every transport, supplied clients and
+      contexts must match the API concurrency and pause limits, including defaults. When a
+      group rate is configured, its clients must share one limiter at that rate. Independently
+      embedded servers in one process have separate rates and pauses. A configured group starts at its full rate.
       Only HTTP 429, 503 or 504 pauses that group for at least the configured minimum
       (default two seconds) from receipt of the headers, even if the body read fails. For timing
       only, trim outer spaces and tabs from Retry-After. Accept finite ASCII delay seconds
-      and valid HTTP dates (including leap seconds), excluding credential echoes. Cap each response's
-      pause at the configured maximum (default 180 seconds) and preserve the latest expiry.
+      and valid HTTP dates (including leap seconds), excluding credential echoes in the header
+      or serialized seconds. Cap each response's shared pause at the configured maximum
+      (default 180 seconds) and preserve the latest expiry. Never use this cap to retry the
+      original request before safe advice expires, measured from header arrival.
       When safe advice exceeds the maximum, emit one api_pause_capped warning per response
       with surface, requestedSeconds and appliedSeconds. During the pause refuse new calls
       at once with upstream_unavailable, surface and retryAfter rounded up to whole seconds
@@ -153,8 +156,9 @@ A5:
       The [owner decision](https://github.com/CBIIT/nci-sip-mcp/issues/1383#issuecomment-7929913567)
       selects a default of 290 starts per second (range 1 to 10,000) after the [fixed-arrival replay](https://github.com/CBIIT/nci-sip-mcp/issues/1383#issuecomment-7929870678)
       showed that 207 would have refused supported starts. Combined slots (default 12,
-      range 1 to 40 to stay within AnyIO's worker pool) protect local worker capacity,
-      not provider quotas or caller fairness. Remeasure fast serial
+      range 1 to 32) protect local worker capacity, not provider quotas or caller fairness.
+      Leaving eight of AnyIO's 40 default tokens for readiness and other server work is a
+      judgement, not a measurement. Remeasure fast serial
       starts, shared clients, worker lifetimes and readiness before changing either bound.
     A5.2: >-
       The shared count preserves the existing traversal allowance rather than enlarging it.

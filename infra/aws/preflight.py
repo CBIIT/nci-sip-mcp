@@ -120,7 +120,7 @@ class Profile(Record):
     # Validate relations against server defaults, but bind and emit only explicit settings.
     apiMaxConcurrentCalls: int = Field(default=8, ge=1)
     httpMaxSessionsPerPrincipal: int = Field(default=4, ge=1, le=100)
-    maxConcurrentCalls: int = Field(default=12, ge=1, le=40)
+    maxConcurrentCalls: int = Field(default=12, ge=1, le=32)
     toolStartsPerSecond: int = Field(default=290, ge=1, le=10_000)
     apiMinPauseSeconds: int = Field(default=2, ge=1, le=10)
     apiMaxPauseSeconds: int = Field(default=180, ge=1, le=3600)

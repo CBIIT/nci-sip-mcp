@@ -316,7 +316,7 @@ process must agree on the two process limits. Change limits only with the agreem
 |---|---|---|---|---|---|
 | `NCI_SIP_API_MAX_CONCURRENT_CALLS` | `8` | 1 to `NCI_SIP_MAX_CONCURRENT_CALLS` | More parallel requests per group; less room for other groups | More `concurrent_api_calls` refusals | Raise: EVS, caDSR and Shared SI teams. Lower: operator |
 | `NCI_SIP_HTTP_MAX_SESSIONS_PER_PRINCIPAL` | `4` | 1–100 | More session memory per verified principal per server | More HTTP 503 responses on open | Operator |
-| `NCI_SIP_MAX_CONCURRENT_CALLS` | `12` | 1–40 | More memory and CPU per process; group caps and rates still apply | More `concurrent_mcp_calls` refusals | Operator |
+| `NCI_SIP_MAX_CONCURRENT_CALLS` | `12` | 1–32 | More memory and CPU per process; group caps and rates still apply | More `concurrent_mcp_calls` refusals | Operator |
 | `NCI_SIP_TOOL_STARTS_PER_SECOND` | `290` | 1–10,000 | More local CPU use | More `tool_starts_per_window` refusals; even 207 would refuse supported bursts | Operator; the maintainers of this project below 207 |
 | `NCI_SIP_API_MIN_PAUSE_SECONDS` | `2` | 1–10, at most the maximum pause | Longer pauses after bare 429/503/504 responses and longer eligible retry waits within a call | More load soon after overload | Raise: operator. Lower: affected API teams |
 | `NCI_SIP_API_MAX_PAUSE_SECONDS` | `180` | Minimum pause to 3,600 | The server cuts a longer `Retry-After` to this value for the shared pause. Raising it follows the API's request more closely but refuses callers for longer | More pauses end earlier than the API requested | Raise: operator. Lower: affected API teams |
@@ -334,9 +334,11 @@ If the share would be zero, reduce simultaneous senders. Never give every copy t
 Governed HTTP needs all three settings before listening. For CLI, stdio and trusted-local
 HTTP an unset rate leaves that group uncapped; configure participating jobs explicitly.
 
-Each configured group starts at its full share. Supplied clients must share one limiter
-at that rate. Every entered attempt counts, even a retry or failed connection. A 429,
-503 or 504 pauses the group as soon as the headers arrive, even if the body read fails.
+Each configured group starts at its full share. Supplied clients and contexts must match
+the API concurrency and pause limits even at their defaults. If a rate is set, all clients
+in that group must also share one limiter at that rate. Every entered attempt counts,
+even a retry or failed connection. A 429, 503 or 504 pauses the group as soon as the
+headers arrive, even if the body read fails.
 The pause lasts the configured minimum (default 2 seconds) or the advised `Retry-After`,
 whichever is longer, up to the configured maximum (default 180 seconds) per response.
 The latest expiry wins. The server accepts finite ASCII delay
@@ -348,7 +350,9 @@ service. Wait `retryAfter` seconds before trying again. Only the original reques
 wait for an eligible retry: up to the minimum pause within its call deadline.
 A shorter deadline is valid; the server skips a retry that cannot fit.
 Without a call deadline, CLI operations such as EVS index builds and sampling can wait
-up to 60 seconds for that retry, within the same attempt limit.
+up to 60 seconds for that retry, within the same attempt limit. The maximum pause caps
+only the group: the original request still waits out the full safe `Retry-After` from
+header arrival or skips the retry.
 Once overload headers arrive, a later rate refusal or deadline expiry reports the
 original HTTP status and any disclosable `Retry-After`, never a partial graph.
 
@@ -392,10 +396,10 @@ cross-domain lookups or workflow tools. A caller policy can narrow the selected 
 further; selecting a profile grants no permission. See [response selection](#select-result-sections-and-pages)
 for choosing details within a call.
 
-Synchronous MCP producers use AnyIO's shared pool of 40 worker tokens per process. Admission
-caps MCP producers within that pool (default 12); it does not add worker tokens. Each worker holds its
-token through upstream waits. `/health` needs no worker token; `/ready` uses the same pool for
-its storage check without taking an MCP slot.
+Synchronous MCP producers hold AnyIO worker tokens through upstream waits. Admission allows
+12 producers by default and at most 32, leaving 8 of the 40 default tokens for `/ready` and
+other server work. This margin is a judgement, not a measurement. `/health` needs no worker
+token; `/ready` uses the same pool for its storage check without taking an MCP slot.
 
 The caDSR lookup, registry, matching, form and code-map tools use upstream APIs.
 Registry discovery reads the export folder's exact distribution row. The folder gives

@@ -39,12 +39,15 @@ class ApiStarts:
         # The same instant becomes the recovery origin once the pause expires.
         self._pause_until: float | None = None
 
-    def overload(self, retry_after: float | None) -> None:
-        delay = min(self.limits.max_pause, max(self.limits.min_pause, retry_after or 0.0))
-        until = bounds.monotonic() + delay
+    def overload(self, retry_after: float) -> float:
+        """Cap the group pause, but return the original request's uncapped retry time."""
+        now = bounds.monotonic()
+        delay = max(self.limits.min_pause, retry_after)
+        until = now + min(self.limits.max_pause, delay)
         with self.lock:
             if self._pause_until is None or until > self._pause_until:
                 self._pause_until = until
+        return now + delay
 
     def pause(self) -> float:
         return (

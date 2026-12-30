@@ -502,8 +502,6 @@ def create_http_app(
     token_verifier = _owner_verifier(settings, token_verifier, authority_resolver)
     if context is None:
         context = Context(settings)
-    elif settings.http_auth_mode == "required":
-        context.require_rates(settings)
     mcp = create_mcp(
         settings,
         context=context,

@@ -281,9 +281,10 @@ in one process share the limiter, which checks tool starts and in-flight work to
 slot ends in the dispatcher. Client cancellation cannot return a claimed slot. `anyio` copies
 correlation, audit, permission, session release and cache context to the worker; `registry.invoke`
 opens deadlines and per-call release selection there. Worker assignments do not flow back.
-Mutable cache, audit and session-release carriers carry results back instead. The 40 default AnyIO
-worker tokens are the upper bound for the configured concurrency (default 12). The first
-adapter sets both process limits; another adapter must use the same values and cannot
+Mutable cache, audit and session-release carriers carry results back instead. MCP producers
+can use at most 32 of AnyIO's 40 default worker tokens (default concurrency 12), leaving
+eight for `/ready` and other server work. The first adapter sets both process limits;
+another adapter must use the same values and cannot
 reset the window or the active count. Index operators and
 HTTP readiness do not pass through MCP admission. An authorized read on a protected adapter uses
 a valid supplied correlation ID inside the registry audit, including upstream work and the wire
@@ -391,9 +392,9 @@ before transport.
 
 One serving `Context` holds a server's clients. Each API group shares one `ApiStarts`
 lock across those clients. Independent contexts in one process have separate rates and
-pauses. `Context.require_rates` checks that all clients of each configured group share
-the same limiter with the configured rate, concurrent request cap and pause bounds at
-construction and when governed HTTP accepts a supplied context.
+pauses. At construction and when `create_mcp` accepts a supplied context on any transport,
+`Context.require_rates` checks each client's concurrent request cap and pause bounds, even
+at defaults. Only groups with a configured rate must share one limiter at that rate.
 `HttpClient._api_call` takes a nonblocking permit for the logical request through its
 retry or failure. At the defaults, eight permits leave four of the 12 shared slots for other work. Excess
 calls get `bound_exceeded` with `concurrent_api_calls` immediately.
@@ -402,7 +403,9 @@ calls get `bound_exceeded` with `concurrent_api_calls` immediately.
 admitted starts. During a pause new calls get `upstream_unavailable` immediately with
 `surface` and `retryAfter` (remaining seconds rounded up to at least one). Only the original
 request can wait for an eligible retry: up to the minimum pause (default two seconds) within the call deadline or
-60 seconds without one. A later rate refusal or deadline expiry, including during an
+60 seconds without one. `ApiStarts.overload` calculates the group's capped expiry and
+the original request's uncapped retry time from the same monotonic clock reading at
+header arrival. A later rate refusal or deadline expiry, including during an
 error body read, preserves the first overload status and disclosable advice.
 
 The configured rate is available in full at startup. The pause expiry is also the origin
@@ -414,8 +417,9 @@ between wake and entry.
 With an unset rate a single local user can retry without a rate limit at expiry.
 
 For timing only, trim outer spaces and tabs from `Retry-After`. Before sharing advice, the receiving client excludes
-credential echoes, non-finite seconds and invalid dates. A leap second counts as the second
-after `:59`. The configured maximum (default `MAX_API_PAUSE_SECONDS`) caps each response's
+credential echoes in the header or serialized seconds, non-finite seconds and invalid dates.
+A leap second counts as the second after `:59`. The configured maximum
+(default `MAX_API_PAUSE_SECONDS`) caps each response's
 effect on other callers, not the raw advice or the original request's retry eligibility.
 `HttpClient._observe_status` emits one `api_pause_capped` warning when safe advice exceeds it.
 
