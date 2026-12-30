@@ -22,10 +22,11 @@ An unknown permission grants nothing. There are no wildcard permissions.
 
 The deployment profile limits the surface; policy can only reduce it. Denied calls return
 `permission_denied`, a generic next step and correlation ID. They disclose neither the
-restricted identifier nor which permission is missing. Secured tool telemetry hashes all
-arguments, including identifiers that unrestricted calls normally record plainly. HTTP authentication and transport
-scope failures remain SDK 401/403 responses. Upstream credentials still belong to their
-configured origins, and application permission cannot override upstream authorization.
+restricted identifier nor which permission is missing. Secured tool calls and resource reads
+hash all arguments, including identifiers that unrestricted calls normally record plainly.
+HTTP authentication and transport scope failures remain SDK 401/403 responses. Upstream
+credentials still belong to their configured origins, and application permission cannot
+override upstream authorization.
 
 ## What a permission grants
 

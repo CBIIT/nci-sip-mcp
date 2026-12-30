@@ -20,6 +20,11 @@ from nci_sip_mcp.invocation import call
 from nci_sip_mcp.request_policy import Exchange, using_request_policy
 
 ONCE = {"NCI_SIP_EVS_MAX_ATTEMPTS": "1"}
+EVS_HTTPS_ONCE = {
+    **ONCE,
+    "NCI_SIP_EVS_BASE_URL": "https://evs.invalid",
+    "NCI_SIP_EVS_FHIR_BASE_URL": "https://fhir.evs.invalid",
+}
 
 
 class ControlledRequests:
@@ -121,7 +126,9 @@ class PauseTest(PausedApiTestCase):
         ):
             with self.subTest(advice=advice, maximum=maximum), captured() as stream:
                 self.restarted(
-                    **ONCE, NCI_SIP_EVS_LICENSE_KEY=echo, NCI_SIP_API_MAX_PAUSE_SECONDS=maximum
+                    **EVS_HTTPS_ONCE,
+                    NCI_SIP_EVS_LICENSE_KEY=echo,
+                    NCI_SIP_API_MAX_PAUSE_SECONDS=maximum,
                 )
                 self.fail_once(refused(429, advice))
                 actual = records(stream, "api_pause_capped")
@@ -130,7 +137,7 @@ class PauseTest(PausedApiTestCase):
                 self.assertEqual(actual, expected)
 
     def test_a_numeric_credential_echo_neither_warns_nor_extends_the_pause(self):
-        self.restarted(**ONCE, NCI_SIP_EVS_LICENSE_KEY="300000.0")
+        self.restarted(**EVS_HTTPS_ONCE, NCI_SIP_EVS_LICENSE_KEY="300000.0")
         with captured() as stream:
             self.fail_once(refused(429, "300000"))
         paused = call("read", self.read)["error"]
@@ -202,7 +209,10 @@ class PauseTest(PausedApiTestCase):
 
     def test_shared_pause_does_not_count_down_an_echoed_credential(self):
         # Match has a credential; export shares its pause but not its credential.
-        self.restarted(NCI_SIP_CADSR_CREDENTIAL="fixture:00000037")
+        self.restarted(
+            NCI_SIP_CADSR_BASE_URL="https://cadsr.invalid",
+            NCI_SIP_CADSR_CREDENTIAL="fixture:00000037",
+        )
         self.wire.script.append(refused(503, "00000037"))
         with self.assertRaises(UpstreamError):
             self.context.cadsr.match_http.post_json("/x", {})
