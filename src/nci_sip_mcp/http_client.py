@@ -36,7 +36,7 @@ from functools import partial
 from http import HTTPStatus
 from http.client import HTTPException, HTTPResponse, IncompleteRead
 from ipaddress import IPv6Address
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, override
 from urllib.error import HTTPError, URLError
 from urllib.parse import SplitResult, unquote, urlencode, urljoin, urlsplit
 from urllib.request import (
@@ -260,22 +260,27 @@ class _FramedHTTPSHandler(HTTPSHandler):
         return self.do_open(FramedHTTPSConnection, req, context=self._context)
 
 
+class _AmbientProxyHandler(ProxyHandler):
+    @override
+    def proxy_open(self, req: Request, proxy: str, type: str) -> HTTPResponse | None:
+        # Keep the same TLS and response handlers when skipping an ambient proxy.
+        if urlsplit(req.full_url).hostname in LOOPBACK_HOSTS:
+            return None
+        return super().proxy_open(req, proxy, type)
+
+
 def build_upstream_opener(*, proxy: ProxyHandler | None = None) -> OpenerDirector:
-    """Keep urllib's ambient proxy selection unless the caller supplies a handler."""
-    handlers = (_RefuseRedirects, _FramedHTTPHandler, _FramedHTTPSHandler)
+    """Use ambient proxies only for remote hosts unless the caller supplies a handler."""
     if proxy is None:
-        return build_opener(*handlers)
-    return build_opener(proxy, *handlers)
+        proxy = _AmbientProxyHandler()
+    return build_opener(proxy, _RefuseRedirects, _FramedHTTPHandler, _FramedHTTPSHandler)
 
 
 _OPENER = build_upstream_opener()
-_DIRECT = build_upstream_opener(proxy=ProxyHandler({}))
 
 
 def _open(request: Request, timeout: float) -> Any:
-    # A proxy cannot reach this machine's loopback address.
-    opener = _DIRECT if urlsplit(request.full_url).hostname in LOOPBACK_HOSTS else _OPENER
-    return opener.open(request, timeout=timeout)
+    return _OPENER.open(request, timeout=timeout)
 
 
 def _redirect_reference(location: str) -> SplitResult:
