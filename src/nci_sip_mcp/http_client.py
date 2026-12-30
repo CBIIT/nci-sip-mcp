@@ -76,6 +76,7 @@ from .request_policy import (
     using_request_policy as _using_request_policy,
 )
 from .upstream import parse_upstream_json
+from .validation import LOOPBACK_HOSTS
 
 if TYPE_CHECKING:
     from .results import CheckedErrorDetails
@@ -268,11 +269,13 @@ def build_upstream_opener(*, proxy: ProxyHandler | None = None) -> OpenerDirecto
 
 
 _OPENER = build_upstream_opener()
+_DIRECT = build_upstream_opener(proxy=ProxyHandler({}))
 
 
 def _open(request: Request, timeout: float) -> Any:
-    # The request is built by `HttpClient`, from an http or https base URL.
-    return _OPENER.open(request, timeout=timeout)
+    # A proxy cannot reach this machine's loopback address.
+    opener = _DIRECT if urlsplit(request.full_url).hostname in LOOPBACK_HOSTS else _OPENER
+    return opener.open(request, timeout=timeout)
 
 
 def _redirect_reference(location: str) -> SplitResult:

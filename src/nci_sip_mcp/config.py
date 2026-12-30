@@ -17,6 +17,7 @@ from .bounds import MAX_REPLAYABLE_ATTEMPTS
 from .validation import (
     HTTP_AUTH_MODES,
     HTTP_SESSIONS,
+    LOOPBACK_HOSTS,
     MCP_TOOL_MODES,
     PROFILES,
     RELEASE_CHANNELS,
@@ -177,7 +178,7 @@ def _require_credential(credential: str | None) -> None:
 
 def _require_credential_url(name: str, value: str) -> None:
     url = urlsplit(value)
-    if url.scheme != "https" and url.hostname not in {"127.0.0.1", "::1", "localhost"}:
+    if url.scheme != "https" and url.hostname not in LOOPBACK_HOSTS:
         raise ValueError(
             f"{BASE_URL_VARIABLES[name]} must use HTTPS with credentials except on loopback"
         )

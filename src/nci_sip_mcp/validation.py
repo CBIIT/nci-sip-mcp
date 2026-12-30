@@ -183,6 +183,7 @@ RELEASE_CHANNELS: frozenset[ReleaseChannel] = frozenset(get_args(ReleaseChannel)
 TRANSPORTS = frozenset(get_args(Transport))
 HTTP_SESSIONS = frozenset(get_args(HTTPSessions))
 HTTP_AUTH_MODES = frozenset(get_args(HTTPAuthMode))
+LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
 
 # The stated forms of the identifiers that go into an upstream path or query: the `patterns` of
 # spec/tools.yaml, once. A test holds them equal to the specification.
