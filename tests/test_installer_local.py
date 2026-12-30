@@ -265,6 +265,39 @@ class LocalInstallerTest(unittest.TestCase):
         )
         self.assertFalse((self.data_dir / "venv/.installer-incomplete").exists())
 
+    def test_status_during_an_outage_keeps_the_completed_steps_for_status_and_start(self):
+        self.write_distribution()
+        self.write_completed_state()
+        installer.LocalActions(self.data_dir, transport="stdio", profile="unified").apply(
+            "configure"
+        )
+        upstream = {"reachable": False}
+
+        def prerequisites(*_):
+            return (installer.Prerequisite("evs", "Reconnect.", lambda: upstream["reachable"]),)
+
+        arguments = ("--target", "local", "--data-dir", str(self.data_dir))
+        with (
+            patch.object(installer, "__version__", "0.21.0"),
+            patch.object(installer, "local_prerequisites", side_effect=prerequisites),
+            patch.object(installer, "_verify_stdio", return_value=None),
+            patch.object(installer.subprocess, "run", side_effect=AssertionError("no command")),
+        ):
+            during = self.run_main("status", *arguments)
+            upstream["reachable"] = True
+            after = self.run_main("status", *arguments)
+            started = self.run_main("start", *arguments)
+
+        blocked = json.loads(during[1])["blocked"]
+        self.assertEqual([item["step"] for item in blocked], ["check_prerequisites"])
+        self.assertEqual(after[0], 0, after)
+        self.assertEqual(
+            json.loads(after[1])["completed"],
+            ["check_prerequisites", "install", "configure", "verify"],
+        )
+        self.assertEqual((started[0], started[2]), (0, ""))
+        self.assertEqual(json.loads(started[1])["args"], ["serve"])
+
     def test_the_next_run_repairs_an_environment_whose_delete_was_interrupted(self):
         arguments = ("--target", "local", "--data-dir", str(self.data_dir))
         installs = []

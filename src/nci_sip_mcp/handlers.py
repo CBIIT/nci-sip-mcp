@@ -400,7 +400,10 @@ def _fetch_for_index(
 
 
 def index_codes(context: Context, codes: list[str]) -> dict[str, Any]:
-    """Index a small list of NCIt codes from the configured channel's current release."""
+    """Index a small list of NCIt codes from the configured channel's current release.
+
+    A concept without a boolean `active` flag leaves the active index unchanged.
+    """
 
     normalized_codes = validate_ncit_codes(codes)
     indexing.refuse_sample_beside_production(context)  # before any request to EVS
@@ -489,6 +492,7 @@ def search(
     whether or not anything matches the query; `bm25` returns only
     concepts that share a term with it.
 
+    Each hit's concept shows `active` and `status` when supplied by EVS.
     Each hit's concept carries a `provenance` record: `source` is
     `evs_index`, `servedBy` is `index` and `retrievedAt` is when the concept
     was indexed; it has no `sourceUri` or `upstream`, which only an upstream read
@@ -535,6 +539,7 @@ def lookup(
     otherwise the call fails with
     `upstream_unavailable`.
 
+    Both live and cached concepts show `active` and `status` when supplied by EVS.
     When the local index holds a different release than the current
     one, the call fails with `release_mismatch` for every code, so that
     results from two releases are never mixed. `live_only=true` skips both

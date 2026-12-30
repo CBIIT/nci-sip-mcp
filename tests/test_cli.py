@@ -368,6 +368,30 @@ class MainTest(unittest.TestCase):
         code, failed, _ = self.run_cli("lookup", "C3262", "--live-only", context=context)
         self.assertEqual((code, failed["error"]["code"]), (1, "upstream_unavailable"))
 
+    def test_default_search_and_fallback_lookup_show_the_published_retirement(self, _):
+        retired = concept("C15368", "Treatment", active=False, conceptStatus="Retired_Concept")
+        current = NEOPLASM | {"active": True}
+
+        def context(**errors):
+            evs = FakeEVS([current, retired])
+            evs.errors = errors
+            return Context(
+                Settings(data_dir=self.path), evs=evs, embedding_provider=HashingEmbeddingProvider()
+            )
+
+        code, manifest, _ = self.run_cli("index-sample", "C15368", "C3262", context=context())
+        self.assertEqual((code, manifest["concepts"]), (0, 2))
+        _, search, _ = self.run_cli("search", "Treatment", "--limit", "1", context=context())
+        offline = context(get_concept=UpstreamUnavailableError("down"))
+        _, cached, _ = self.run_cli("lookup", "C15368", context=offline)
+        _, active, _ = self.run_cli("lookup", "C3262", context=offline)
+
+        best = search["hits"][0]["concept"]
+        shown = [(item["code"], item.get("active"), item.get("status")) for item in (best, cached)]
+        self.assertEqual(shown, [("C15368", False, "Retired_Concept")] * 2)
+        # Only the values EVS sent: no status where it sent none.
+        self.assertEqual((active["active"], "status" in active), (True, False))
+
     def test_one_command_reports_one_correlation_identifier(self, _):
         context = self.fake_context()
         context.evs.errors = {

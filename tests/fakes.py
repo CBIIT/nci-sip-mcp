@@ -522,6 +522,7 @@ def concept(code, name=None, version="26.06e", **fields):
     payload = {
         "code": code,
         "name": name or f"Concept {code}",
+        "active": True,
         "terminology": "ncit",
         "version": version,
     }

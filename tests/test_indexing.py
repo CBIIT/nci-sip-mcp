@@ -511,6 +511,15 @@ class FullBuildInputValidationTest(ServerFixture):
             full_build(self.context, release())
         self.assertFalse(self.local_index.store.path.exists())
 
+    def test_full_build_refuses_a_concept_without_its_active_flag(self):
+        row = {key: value for key, value in concept("C1").items() if key != "active"}
+        with (
+            patch.object(self.context.evs, "get_index_page", return_value=(1, [row])),
+            self.assertRaisesRegex(EVSResponseError, "boolean active status"),
+        ):
+            full_build(self.context, release())
+        self.assertFalse(self.local_index.store.path.exists())
+
     def test_full_build_rejects_null_nontext_and_whitespace_names(self):
         for name in (None, 7, " \t\n "):
             with (
@@ -527,3 +536,35 @@ class FullBuildInputValidationTest(ServerFixture):
             ):
                 full_build(self.context, release())
         self.assertFalse(self.local_index.store.path.exists())
+
+
+class SampleRowValidationTest(ServerFixture):
+    def test_a_sample_with_unusable_flags_is_refused_and_the_working_index_keeps_serving(self):
+        # Semantic search pages fail as a whole on a stored concept without its boolean `active`.
+        invoke(self.context, "index_codes", ["C3262"])
+        working = self.context.index.get_active_manifest()
+        usable = self.evs.concepts["C3262"]
+        without_active = {key: value for key, value in usable.items() if key != "active"}
+        query = {"query": "Neoplasm", "mode": "semantic"}
+        for case, row in (
+            ("no active", without_active),
+            ("text active", usable | {"active": "true"}),
+            ("text leaf", usable | {"leaf": "no"}),
+        ):
+            with self.subTest(case=case):
+                self.evs.concepts["C3262"] = row
+
+                refused = invoke(self.context, "index_codes", ["C3262"])
+                is_error, searched = self.call("search_concepts", **query)
+
+                code = refused.get("error", {}).get("code")
+                self.assertEqual(code, "upstream_unavailable", refused)
+                self.assertEqual(self.context.index.get_active_manifest(), working)
+                self.assertFalse(is_error, searched)
+                self.assertEqual(
+                    [
+                        (hit["concept"]["code"], hit["concept"]["active"])
+                        for hit in searched["results"]
+                    ],
+                    [("C3262", True)],
+                )

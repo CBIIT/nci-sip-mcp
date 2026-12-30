@@ -10,8 +10,8 @@
     "export": "https://fixtures.stage.example.test/cadsr-ftp",
     "ssis": "https://fixtures.stage.example.test/ssis-sparql"
   },
-  "evsStartsPerSecond": 1,
-  "cadsrStartsPerSecond": 1,
+  "evsStartsPerSecond": 4,
+  "cadsrStartsPerSecond": 2,
   "ssisStartsPerSecond": 1,
   "egress": ["sg-ccccccccccccccccc", "pl-aaaaaaaa"],
   "transit": [],

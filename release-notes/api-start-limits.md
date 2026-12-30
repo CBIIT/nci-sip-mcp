@@ -28,6 +28,8 @@ Before starting governed HTTP set `NCI_SIP_EVS_STARTS_PER_SECOND`,
 `NCI_SIP_CADSR_STARTS_PER_SECOND` and `NCI_SIP_SSIS_STARTS_PER_SECOND`. Divide each total
 among all sending servers and jobs, including rollout overlap. CLI, stdio and
 trusted-local HTTP still allow unset rates. See [settings](../QUICKSTART.md#settings).
+[AWS deployment profiles](../infra/aws/README.md) require `evsStartsPerSecond`,
+`cadsrStartsPerSecond` and `ssisStartsPerSecond` as positive whole numbers.
 Supplied clients must share one limiter at their group's configured rate.
 Controlled HTTP providers use `on_start.timeout_seconds` after admission, including time
 spent taking the lock. Call `on_start.on_headers` before reading the body.

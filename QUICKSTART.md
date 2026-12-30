@@ -507,8 +507,9 @@ with the concepts it names. The previous build remains available for rollback.
 Samples use their own data directory; `index-sample` is refused while the directory holds a
 production build being written or already complete, active or not. A production build still downloading
 is not in the store yet. The command does not see an index of an earlier server version.
-`search` only sees what has been indexed; no MCP
-tool builds the index.
+`index-sample` and `index-build` reject a concept without a boolean `active` flag
+with `upstream_unavailable`. The active index stays in service.
+`search` only sees what has been indexed; no MCP tool builds the index.
 
 For a full release, follow the [NCIt semantic index guide](docs/ncit-semantic-index.md#build-evaluate-and-activate):
 release reconciliation, separate field embeddings, calibrated evaluation, explicit activation and
@@ -586,7 +587,9 @@ Result:
 
 The result is shortened: the concept has two further definitions.
 
-No MCP result carries the full EVS `raw` payload, to keep MCP context compact. The
+CLI `search` and `lookup` show the EVS `active` flag and nonempty `conceptStatus` as
+`status` when supplied, including on lookup fallback. No MCP result carries the full EVS
+`raw` payload, to keep MCP context compact. The
 CLI adds it to `search` and `lookup` with `--include-raw`, for debugging:
 
 ```bash

@@ -118,7 +118,9 @@ uses these per-sender shares for the three API groups below. There are no defaul
 Keep live egress closed. STAGE uses fixtures, not the sandbox issuer. No live PROD profile
 is enabled here. Before any live pilot, divide each approved target by peak simultaneous
 senders, including old, new and draining copies, jobs and CLI processes. Round down. A
-zero share means stop. These examples are planning targets, not enforced fleet caps.
+zero share means stop. The table gives planning targets, not enforced fleet caps.
+The example profile uses deliberately distinct rates (EVS 4, caDSR 2, SSIS 1) so tests
+can detect swapped settings.
 
 | API group | Target starts/s | Serving + rollout + jobs | Starts/s per sender |
 |---|---:|---|---:|

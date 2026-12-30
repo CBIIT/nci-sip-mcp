@@ -275,7 +275,7 @@ class NcitConcept:
     def to_dict(self, source_uri: str | None, include_raw: bool = False) -> dict[str, Any]:
         """The concept as an item of a result: its provenance replaces the release fields.
 
-        The full EVS payload is added only when `include_raw` asks for it, which the CLI does.
+        Only the full EVS payload requires `include_raw`, not the published status.
         """
 
         data = {
@@ -286,6 +286,11 @@ class NcitConcept:
             "evidence": self.evidence,
             "provenance": self.provenance(source_uri).to_dict(),
         }
+        if isinstance(self.raw.get("active"), bool):
+            data["active"] = self.raw["active"]
+        status = self.raw.get("conceptStatus")
+        if isinstance(status, str) and status:
+            data["status"] = status
         return data | {"raw": self.raw} if include_raw else data
 
 
