@@ -339,6 +339,38 @@ class CaDSRClientTest(ServerTestCase):
 
 
 class ClientBoundaryTest(ServerTestCase):
+    def test_export_withholds_password_retry_advice_without_sending_authorization(self):
+        echoed_digits = "87654321"
+        genuine = "87654322"
+        for advice, guidance in (
+            (echoed_digits, {"withheld": ["retryAfter"]}),
+            (genuine, {"retryAfter": genuine}),
+        ):
+            with self.subTest(advice=advice):
+                unavailable = Reply(503, headers={"Retry-After": advice})
+                server = self.serve(unavailable, unavailable)
+                client = self.cadsr(server, cadsr_credential=f"fixture:{echoed_digits}")
+                waits = []
+                client.export_http.sleep = waits.append
+                with (
+                    patch("nci_sip_mcp.bounds.monotonic", lambda waits=waits: sum(waits)),
+                    self.assertRaises(UpstreamUnavailableError) as raised,
+                ):
+                    client.resolve_registry_release()
+                self.assertTrue(server.seen)
+                for path, headers in server.seen:
+                    self.assertEqual(path, "/CDE/XML/")
+                    self.assertNotIn("authorization", headers)
+                self.assertEqual(raised.exception.details["status"], 503)
+                self.assertEqual(
+                    {
+                        key: value
+                        for key, value in raised.exception.details.items()
+                        if key in {"withheld", "retryAfter"}
+                    },
+                    guidance,
+                )
+
     def test_export_client_errors_are_not_a_registry_state(self):
         for status in (400, 401, 403, 404):
             with self.subTest(status=status):

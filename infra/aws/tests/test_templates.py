@@ -1,11 +1,16 @@
 import json
 import unittest
+from copy import deepcopy
 from datetime import datetime
+from importlib import import_module
+from operator import itemgetter
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 import app
 import aws_cdk as cdk
+import pytest
 from aws_cdk.assertions import Template
 from cfnlint.api import lint
 
@@ -353,8 +358,12 @@ class TemplatesTest(unittest.TestCase):
                 )
 
     def test_replicas_must_stage_before_private_read_only_model_use(self):
+        self.maxDiff = None
+        task = deepcopy(self.service["Task"])
+        _, mcp, _ = task["Properties"]["ContainerDefinitions"]
+        mcp["Environment"].sort(key=itemgetter("Name"))
         self.assertEqual(
-            self.service["Task"],
+            task,
             {
                 "Type": "AWS::ECS::TaskDefinition",
                 "Properties": {
@@ -371,10 +380,29 @@ class TemplatesTest(unittest.TestCase):
                     "ExecutionRoleArn": {"Fn::GetAtt": ["Execution", "Arn"]},
                     "TaskRoleArn": {"Fn::GetAtt": ["Reader", "Arn"]},
                     "Volumes": [{"Name": name} for name in ("data", "tmp", "model")],
-                    "ContainerDefinitions": _containers(self.mcp_environment()),
+                    "ContainerDefinitions": _containers(
+                        sorted(self.mcp_environment(), key=itemgetter("Name"))
+                    ),
                 },
             },
         )
+
+    def test_synthesized_mcp_environment_passes_required_server_rate_validation(self):
+        containers = self.service["Task"]["Properties"]["ContainerDefinitions"]
+        mcp = next(container for container in containers if container["Name"] == "mcp")
+        environment = {
+            # The shipped image supplies these defaults before ECS overlays the task values.
+            "NCI_SIP_EMBEDDING_PROVIDER": "sentence-transformers",
+            "NCI_SIP_TRANSPORT": "streamable-http",
+        } | {entry["Name"]: entry["Value"] for entry in mcp["Environment"]}
+        source = Path(__file__).resolve().parents[3] / "src"
+        # The independent CDK project has no installed server distribution.
+        with pytest.MonkeyPatch.context() as monkeypatch:
+            monkeypatch.syspath_prepend(str(source))
+            with patch("importlib.metadata.version", return_value="0.0.0"):
+                settings_type = import_module("nci_sip_mcp.config").Settings
+            with patch.dict("os.environ", environment, clear=True):
+                settings_type.from_env().validate_rates(required=True)
 
     def assert_role(self, name, policies):
         self.assert_resource(
@@ -606,6 +634,9 @@ class TemplatesTest(unittest.TestCase):
                 "NCI_SIP_HTTP_AUTH_FACTORY": "example_auth:integration",
                 "NCI_SIP_HTTP_SESSIONS": "stateless",
                 "NCI_SIP_HTTP_REQUIRE_INDEX": "1",
+                "NCI_SIP_EVS_STARTS_PER_SECOND": "1",
+                "NCI_SIP_CADSR_STARTS_PER_SECOND": "1",
+                "NCI_SIP_SSIS_STARTS_PER_SECOND": "1",
                 "NCI_SIP_EMBEDDING_MODEL": "example/model",
                 "NCI_SIP_UPSTREAM_MODE": "fixture",
                 "NCI_SIP_EVS_BASE_URL": "https://fixtures.stage.example.test/evs",
