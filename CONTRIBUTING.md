@@ -780,7 +780,9 @@ Until deployment, [AWS audit](.github/workflows/aws-audit.yml) checks the indepe
 five-day age (`scripts.dependency_age --aws`) and advisories on AWS-changing PRs, CI dispatches,
 main pushes that change `infra/aws/`, and daily. Its report is `aws-audit-evidence`. Record AWS-only
 age exceptions in `infra/aws/pyproject.toml`. CI requires both AWS audit and Node 24 offline template
-tests for PRs changing `infra/aws`. Unrelated PRs skip them. AWS-only PRs skip both image builds.
+tests for PRs changing `infra/aws`. PRs changing Python code under `src/nci_sip_mcp/` also
+run the template tests because they validate the task environment against the server's
+startup settings. Server changes alone do not trigger the AWS audit. AWS-only PRs skip both image builds.
 The independent AWS report cannot block a server release or substitute for either server verdict.
 
 Only for a recorded security exception or a reviewed TSI release in the root project, verify the newest distribution
