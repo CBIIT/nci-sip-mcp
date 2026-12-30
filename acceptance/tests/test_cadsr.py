@@ -483,7 +483,7 @@ def test_question_ambiguity_names_only_ids_matching_the_requested_version(tools,
     named = set(
         re.findall(r"\b[0-9]+\b", json.dumps(error["message"]) + json.dumps(error.get("details")))
     )
-    assert named & all_ids == eligible
+    assert named == eligible
 
 
 @pytest.mark.tool("get_data_element")
