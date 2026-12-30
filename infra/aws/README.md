@@ -21,7 +21,8 @@ pdm run python app.py service examples --as-of 2026-12-29T15:00:00Z --verify tmp
 ```
 
 The test command synthesizes the stacks with fixed inputs, rejects missing context and
-checks the inline limit and CloudFormation schema. Verification synthesizes into a temporary
+checks the inline limit and CloudFormation schema. At exactly 51,200 bytes the CLI omits
+the trailing line break so `--verify` accepts the file as written. Verification synthesizes into a temporary
 directory, so it never rewrites the submitted template, even inside `CDK_OUTDIR`.
 The root Ruff checks cover this project; root basedpyright, vulture and coverage thresholds do not.
 For CLI parity with the preinstalled
