@@ -82,6 +82,7 @@ jobs:
         with:
           name: local-evs-sample-${{ github.sha }}
           path: ${{ runner.temp }}/local-evs-sample/
+          overwrite: true
           if-no-files-found: error
           retention-days: 1
       - run: npm ci --prefix docs/site-assets --ignore-scripts
@@ -91,6 +92,7 @@ jobs:
         with:
           name: local-companion-context-${{ github.sha }}
           path: tmp/companion-context/
+          overwrite: true
           if-no-files-found: error
           retention-days: 1
 
