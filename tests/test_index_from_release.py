@@ -4,7 +4,7 @@ import os
 import socket
 import sys
 import threading
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import nullcontext, redirect_stderr, redirect_stdout
 from hashlib import sha256
 from http.server import HTTPServer
 from pathlib import Path
@@ -42,11 +42,34 @@ def archive_path(release):
     return f"/mirror/archive/{release}_Release/{ARCHIVE}"
 
 
-def zip_owl(owl):
+def zip_owl(owl, member=MEMBER, *others):
     output = io.BytesIO()
     with ZipFile(output, "w") as archive:
-        archive.writestr(ZipInfo(MEMBER), owl, compress_type=ZIP_DEFLATED)
+        for name in (member, *others):
+            archive.writestr(ZipInfo(name), owl, compress_type=ZIP_DEFLATED)
     return output.getvalue()
+
+
+def corrupted(archive):
+    """The archive with one byte flipped inside its compressed member, its headers intact."""
+    data = bytearray(archive)
+    data[30 + len(MEMBER) + 1] ^= 0xFF
+    return bytes(data)
+
+
+def misordered(owl):
+    """The first axiom of C104597 moved after the last class, away from its own class."""
+    start = owl.index(b"    <owl:Axiom>")
+    end = owl.index(b"</owl:Axiom>", start) + len(b"</owl:Axiom>\n")
+    return owl[:start] + owl[end:].replace(b"</rdf:RDF>", owl[start:end] + b"</rdf:RDF>")
+
+
+def duplicated(owl):
+    start = owl.index(
+        b'    <owl:Class rdf:about="http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#C40704">'
+    )
+    end = owl.index(b"</owl:Class>", start) + len(b"</owl:Class>\n")
+    return owl.replace(b"</rdf:RDF>", owl[start:end] + b"</rdf:RDF>")
 
 
 class MirrorHandler(Handler):
@@ -131,6 +154,12 @@ class ReleaseArchiveTest(MCPSessionTestCase):
     def builds(self):
         return {row["build_id"]: row["active"] for row in self.succeeded("index-builds")["builds"]}
 
+    def refused(self):
+        stored = self.index.list_builds()
+        status, body, stderr = self.build()
+        self.assertEqual((status, self.index.list_builds()), (1, stored), (body, stderr))
+        return body["error"]
+
     def assert_rejected(self, *options, release=RELEASE):
         stored = self.index.list_builds()
         status, body, stderr = self.build(*options, release=release)
@@ -170,6 +199,33 @@ class ReleaseArchiveTest(MCPSessionTestCase):
                 message = self.assert_rejected(release=requested)
                 self.assertIn(requested, message)
                 self.assertRegex(message.lower(), r"not .*under that name")
+
+    def test_damaged_or_unsafe_archive_contents_are_refused_before_any_build(self):
+        owl = self.owl
+        unstated = owl.replace(
+            b"<owl:annotatedTarget>Emotional Well-Being</owl:annotatedTarget>",
+            b"<owl:annotatedTarget>Stated nowhere</owl:annotatedTarget>",
+        )
+        doctype = owl.replace(b"<rdf:RDF", b'<!DOCTYPE rdf:RDF [<!ENTITY a "a">]>\n<rdf:RDF', 1)
+        bounds = "nci_sip_mcp.release_archive"
+        cases = (
+            ("corrupt member", corrupted(self.archive), None, "not_found", "not a complete ZIP"),
+            ("other member", zip_owl(owl, "Other.owl"), None, "not_found", "alone"),
+            ("extra member", zip_owl(owl, MEMBER, "Other.owl"), None, "not_found", "alone"),
+            ("member bound", self.archive, "MAX_MEMBER_BYTES", "not_found", "exceeds 100 bytes"),
+            ("archive bound", self.archive, "MAX_ARCHIVE_BYTES", "bound_exceeded", "100"),
+            ("document type", zip_owl(doctype), None, "upstream_unavailable", "document type"),
+            ("twice", zip_owl(duplicated(owl)), None, "upstream_unavailable", "C40704 appears"),
+            ("axiom order", zip_owl(misordered(owl)), None, "upstream_unavailable", "follow"),
+            ("unstated", zip_owl(unstated), None, "upstream_unavailable", "does not state"),
+        )
+        for name, archive, bound, code, reason in cases:
+            bounded = patch(f"{bounds}.{bound}", 100) if bound else nullcontext()
+            with self.subTest(name), bounded:
+                self.mirror.replies[archive_path(RELEASE)] = Reply(body=archive, headers=ZIP)
+                error = self.refused()
+                self.assertEqual(error["code"], code, error)
+                self.assertIn(reason, error["message"])
 
     def test_archive_cannot_claim_to_be_a_different_release(self):
         requested = "26.12d"
