@@ -317,7 +317,7 @@ process must agree on the two process limits. Change limits only with the agreem
 | `NCI_SIP_API_MAX_CONCURRENT_CALLS` | `8` | 1 to `NCI_SIP_MAX_CONCURRENT_CALLS` | More parallel requests per group; less room for other groups | More `concurrent_api_calls` refusals | Raise: EVS, caDSR and Shared SI teams. Lower: operator |
 | `NCI_SIP_HTTP_MAX_SESSIONS_PER_PRINCIPAL` | `4` | 1–100 | More session memory per verified principal per server | More HTTP 503 responses on open | Operator |
 | `NCI_SIP_MAX_CONCURRENT_CALLS` | `12` | 1–40 | More memory and CPU per process; group caps and rates still apply | More `concurrent_mcp_calls` refusals | Operator |
-| `NCI_SIP_TOOL_STARTS_PER_SECOND` | `290` | 1–10,000 | More local CPU use | More `tool_starts_per_window` refusals; even 207 would refuse supported bursts | Operator; owner below 207 |
+| `NCI_SIP_TOOL_STARTS_PER_SECOND` | `290` | 1–10,000 | More local CPU use | More `tool_starts_per_window` refusals; even 207 would refuse supported bursts | Operator; the maintainers of this project below 207 |
 | `NCI_SIP_API_MIN_PAUSE_SECONDS` | `2` | 1–10, at most the maximum pause | Longer pauses after bare 429/503/504 responses and longer eligible retry waits within a call | More load soon after overload | Raise: operator. Lower: affected API teams |
 | `NCI_SIP_API_MAX_PAUSE_SECONDS` | `180` | Minimum pause to 3,600 | The server cuts a longer `Retry-After` to this value for the shared pause. Raising it follows the API's request more closely but refuses callers for longer | More pauses end earlier than the API requested | Raise: operator. Lower: affected API teams |
 

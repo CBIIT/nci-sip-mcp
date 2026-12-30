@@ -45,8 +45,9 @@ The verifier compares the entire submitted JSON to fresh synthesis, not just res
 Accept snapshots only via authenticated custody from the tier's read-only Preflight role
 and network owner. Local validation cannot authenticate an issuer, inspect an image or
 confirm actual permissions. `inputs` is the SHA-256 of the concatenated UTF-8 Pydantic
-`Tier.model_dump_json()` and `Profile.model_dump_json(exclude_unset=True)` strings in order,
-`release` the SHA-256 of the exact release file. These detect drift, not forgery.
+`model_dump_json()` strings for Tier and Profile in order, with the profile's unset optional
+fields left out (`exclude_unset=True`), `release` the SHA-256 of the exact release file. These
+detect drift, not forgery.
 A profile version is immutable.
 `rules` is the complete effective TCP flow list (source, destination, port), including
 both sides of each group pair, with post-translation clients. Give every effective route
@@ -118,7 +119,7 @@ uses these per-sender shares for the three API groups below. There are no defaul
 
 Optional profile fields `apiMaxConcurrentCalls`, `httpMaxSessionsPerPrincipal`,
 `maxConcurrentCalls`, `toolStartsPerSecond`, `apiMinPauseSeconds` and `apiMaxPauseSeconds`
-follow the [administrator limits](../../QUICKSTART.md#administrator-limits). Preflight
+follow the "Administrator limits" table in the QUICKSTART guide. Preflight
 checks combinations against the defaults for omitted fields. Only explicit fields enter
 the evidence digest and the task environment. This task is stateless, so the per-principal
 session limit has no effect here.
