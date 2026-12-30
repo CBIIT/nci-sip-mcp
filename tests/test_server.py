@@ -32,6 +32,7 @@ from mcp.shared.exceptions import MCPError
 from fakes import (
     NCIT,
     FakeEVS,
+    FakeIndex,
     FakeSSIS,
     MCPSessionTestCase,
     Reply,
@@ -49,6 +50,7 @@ from fakes import (
 from nci_sip_mcp import indexing
 from nci_sip_mcp.admission import Admission, Slot
 from nci_sip_mcp.audit import JsonFormatter, compact, hashed
+from nci_sip_mcp.cadsr import CaDSRClient
 from nci_sip_mcp.config import Settings
 from nci_sip_mcp.context import Context, HashingEmbeddingProvider
 from nci_sip_mcp.errors import correlated
@@ -291,6 +293,7 @@ class ServerLoggingTest(unittest.TestCase):
 import logging
 import sys
 from pathlib import Path
+from nci_sip_mcp.cadsr import CaDSRClient
 from nci_sip_mcp.config import Settings
 from nci_sip_mcp.server import create_mcp
 create_mcp(Settings(data_dir=Path(sys.argv[1]), log_level="DEBUG"))
@@ -376,6 +379,26 @@ class SuppliedClientTest(ServerFixture):
         self.assertEqual((is_error, result.get("code")), (False, "C3262"), result)
         self.assertTrue(evs.calls)
         self.assertEqual(opened.call_args_list, [])
+
+    def test_supplied_cadsr_shared_si_and_index_clients_that_evaluate_false_are_kept(self):
+        def false_valued(kind):
+            return type(f"EmptyLooking{kind.__name__}", (kind,), {"__bool__": lambda _: False})
+
+        manifest = self.context.index.get_active_manifest()
+        supplied = {
+            "cadsr": false_valued(CaDSRClient)(self.settings, user_agent=product_user_agent()),
+            "ssis": false_valued(FakeSSIS)(self.settings),
+            "index": false_valued(FakeIndex)(manifest, []),
+        }
+        for name, client in supplied.items():
+            with self.subTest(client=name):
+                context = Context(
+                    self.settings,
+                    evs=self.evs,
+                    embedding_provider=HashingEmbeddingProvider(),
+                    **{name: client},
+                )
+                self.assertIs(getattr(context, name), client)
 
 
 class CompactToolTest(ServerFixture):
