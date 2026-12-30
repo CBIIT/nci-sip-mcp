@@ -29,7 +29,7 @@ from .config import DEFAULT_CALL_DEADLINE_SECONDS
 from .context import Context
 from .invocation import call
 from .models import upstream_provenance
-from .permissions import require
+from .permissions import require, secured
 from .release_selection import selection_scope
 from .results import (
     ClassificationSchemesResult,
@@ -747,7 +747,8 @@ def invoke(
 
     arguments = dict(zip((p.name for p in spec.parameters), args, strict=False)) | kwargs
     hidden = secrets(context.settings.evs_license_key, context.settings.cadsr_credential)
-    with audited(spec.name or operation, arguments, spec.audit, hidden, _correlation_id) as record:
+    classes = {} if secured() else spec.audit
+    with audited(spec.name or operation, arguments, classes, hidden, _correlation_id) as record:
         result = call(operation, answer)
         record.result = result
         return result

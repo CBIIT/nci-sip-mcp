@@ -293,7 +293,6 @@ class ServerLoggingTest(unittest.TestCase):
 import logging
 import sys
 from pathlib import Path
-from nci_sip_mcp.cadsr import CaDSRClient
 from nci_sip_mcp.config import Settings
 from nci_sip_mcp.server import create_mcp
 create_mcp(Settings(data_dir=Path(sys.argv[1]), log_level="DEBUG"))
@@ -1358,7 +1357,7 @@ class UpstreamFramingTest(ServerFixture, ServerTestCase):
 
 
 class RedirectErrorTest(ServerFixture, ServerTestCase):
-    def upstream(self, origin):
+    def upstream(self, origin, *, credential="fixture-user:fixture-password"):
         self.settings = replace(
             self.settings,
             cadsr_base_url=origin,
@@ -1366,7 +1365,7 @@ class RedirectErrorTest(ServerFixture, ServerTestCase):
             evs_base_url=origin,
             evs_fhir_base_url=origin,
             ssis_sparql_url=origin,
-            cadsr_credential="fixture-user:fixture-password",
+            cadsr_credential=credential,
         )
         self.context = Context(self.settings, embedding_provider=self.context.embedding_provider)
 
@@ -1405,7 +1404,7 @@ class RedirectErrorTest(ServerFixture, ServerTestCase):
         self.assert_redirect_error(result, "cadsr", 307, redirectTarget="different_origin")
 
     def redirect_to(self, origin, location):
-        self.upstream(origin)
+        self.upstream(origin, credential=None)
         headers = Message()
         headers["Location"] = location
 
