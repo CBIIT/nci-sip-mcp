@@ -523,7 +523,8 @@ Serving uses `Context.index: IndexPort`; CLI operators open the package directly
 2. The handler validates and deduplicates the codes, refuses while the store holds a running or
    finished production build (checked again before the sample is written), resolves the single latest
    NCIt release of the configured channel, then retrieves the concepts from EVS in bounded
-   batches, each request pinned to that release. If EVS does not return every
+   batches, each request pinned to that release. The handler records one retrieval time
+   as each batch arrives, before requesting the next. If EVS does not return every
    code, nothing is indexed.
 3. The NCIt source adapter turns each EVS concept into a package record: its texts, its status,
    and a payload with the unchanged EVS response and the time it was read. It refuses a payload of

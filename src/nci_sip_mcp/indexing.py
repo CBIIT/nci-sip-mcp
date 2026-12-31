@@ -90,11 +90,13 @@ def _concept_texts(concept: NcitConcept) -> tuple[tuple[str, Any], ...]:
     return texts
 
 
-def index_record(raw: dict[str, Any], release: SourceRelease) -> SourceRecord:
+def index_record(
+    raw: dict[str, Any], release: SourceRelease, retrieved_at: str | None = None
+) -> SourceRecord:
     """One NCIt concept: its texts for the index, its unchanged payload and when it was read."""
     if raw.get("version") != release.version or raw.get("terminology") != release.source:
         raise IndexCompatibilityError("Concept payload release did not match the selected release")
-    concept = normalize_concept(raw, release.date, "active_cache")
+    concept = normalize_concept(raw, release.date, "active_cache", retrieved_at)
     status = raw.get("conceptStatus")
     if isinstance(status, str) and not is_storable(status):
         raise EVSResponseError(f"EVS concept {concept.code} has a status that cannot be indexed")
@@ -107,13 +109,15 @@ def index_record(raw: dict[str, Any], release: SourceRelease) -> SourceRecord:
 
 
 def upsert_sample(
-    context: Context, raw_concepts: Iterable[dict[str, Any]], release: ReleaseContext
+    context: Context, readings: Iterable[tuple[dict[str, Any], str]], release: ReleaseContext
 ) -> Manifest:
     """Add concepts to the active sample, or start one, and activate the result."""
     refuse_sample_beside_production(context)  # again: a build can have begun since the first check
     identity = source_release(release)
     return open_index(context).upsert_records(
-        [_source_record(raw, identity) for raw in raw_concepts], [identity], PROFILE
+        [_source_record(raw, identity, retrieved_at) for raw, retrieved_at in readings],
+        [identity],
+        PROFILE,
     )
 
 
@@ -349,7 +353,9 @@ def _ncit_key(raw: dict[str, object]) -> None:
         raise EVSResponseError("EVS returned a missing preferred name")
 
 
-def _source_record(raw: dict[str, Any], release: SourceRelease) -> SourceRecord:
+def _source_record(
+    raw: dict[str, Any], release: SourceRelease, retrieved_at: str | None = None
+) -> SourceRecord:
     _ncit_key(raw)
     verify_concept_flags(raw)
     # Refuse malformed evidence with the field's name, before any storage opens.
@@ -360,4 +366,4 @@ def _source_record(raw: dict[str, Any], release: SourceRelease) -> SourceRecord:
             # EVS normalization drops falsy text values; the raw payload stays unchanged.
             if text and not isinstance(text, str):
                 raise EVSResponseError(f"EVS returned non-text {field}")
-    return index_record(raw, release)
+    return index_record(raw, release, retrieved_at)

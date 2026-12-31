@@ -8,7 +8,7 @@ from itertools import batched
 from typing import Annotated, Any, get_args
 
 from . import cursor as cursors
-from . import indexing
+from . import evs, indexing
 from .audit import emit
 from .bounds import (
     DEFAULT_MAX_DEPTH,
@@ -389,13 +389,15 @@ def _release_provenance(context: Context, selected: Mapping[str, Any]) -> dict[s
 
 def _fetch_for_index(
     context: Context, codes: list[str], release: ReleaseContext
-) -> dict[str, dict[str, Any]]:
-    """Fetch the payloads pinned to the release by code; EVS omits the codes it does not know."""
+) -> dict[str, tuple[dict[str, Any], str]]:
+    """Keep each payload with its batch's arrival time until all codes are accounted for."""
 
-    found: dict[str, dict[str, Any]] = {}
+    found: dict[str, tuple[dict[str, Any], str]] = {}
     for batch in batched(codes, context.settings.index_batch_size, strict=False):
         rows = context.evs.get_concepts_by_codes(batch, release=release)
-        found |= concepts_by_code(rows, batch)
+        retrieved_at = evs.utc_now_iso()
+        for code, raw in concepts_by_code(rows, batch).items():
+            found[code] = raw, retrieved_at
     return found
 
 

@@ -507,7 +507,8 @@ pdm run nci-sip-mcp evaluate
 ```
 
 `index-sample` adds concepts to the index while the configured channel's release stays the
-same. After a new release, the next `index-sample` activates a snapshot
+same. Each concept keeps the `retrievedAt` time of its own EVS batch. After a new
+release, the next `index-sample` activates a snapshot
 with the concepts it names. The previous build remains available for rollback.
 Samples use their own data directory; `index-sample` is refused while the directory holds a
 production build being written or already complete, active or not. A production build still downloading
