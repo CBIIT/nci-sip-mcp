@@ -18,6 +18,7 @@ CONDITIONS = {
     "${{ !cancelled() }}": True,
     "github.event_name != 'pull_request' || needs.changes.outputs.image == 'true'": True,
     "github.event_name != 'push' && needs.changes.outputs.aws != 'false'": True,
+    "github.event_name != 'push' && needs.changes.outputs.aws_test != 'false'": True,
     "${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.companions == 'true') }}": True,
     "github.event_name == 'push' && github.ref == 'refs/heads/main'": False,
     "${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.required.result == 'success' && needs.pages-package.result == 'success' && needs.documentation-audit.outputs.advisories == 'none' }}": False,

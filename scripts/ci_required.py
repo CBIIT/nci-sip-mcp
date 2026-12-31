@@ -29,9 +29,10 @@ def results(value: object) -> dict[str, str]:
 def allowed_skips(event: str, changes: object) -> frozenset[str]:
     # Push audits run independently of Release. A PR needs positive evidence to skip AWS.
     outputs = changes.get("outputs") if isinstance(changes, dict) else None
-    unrelated = isinstance(outputs, dict) and outputs.get("aws") == "false"
-    if event == "push" or (event == "pull_request" and unrelated):
+    if event == "push":
         return ALLOWED_SKIPS | AWS_JOBS
+    if event == "pull_request" and isinstance(outputs, dict) and outputs.get("aws") == "false":
+        return ALLOWED_SKIPS | (AWS_JOBS if outputs.get("aws_test") == "false" else {"aws-audit"})
     return ALLOWED_SKIPS
 
 

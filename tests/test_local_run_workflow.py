@@ -882,12 +882,16 @@ class LocalRunWorkflowTest(unittest.TestCase):
             ],
         )
         self.assertEqual(
-            prepare["steps"][7]["with"],
+            prepare["steps"][7],
             {
-                "name": "local-companion-context-${{ github.sha }}",
-                "path": "tmp/companion-context/",
-                "if-no-files-found": "error",
-                "retention-days": 1,
+                "uses": "actions/upload-artifact@PIN",
+                "with": {
+                    "name": "local-companion-context-${{ github.sha }}",
+                    "path": "tmp/companion-context/",
+                    "if-no-files-found": "error",
+                    "retention-days": 1,
+                    "overwrite": True,
+                },
             },
         )
         download = next(
@@ -941,6 +945,7 @@ class LocalRunWorkflowTest(unittest.TestCase):
                     "path": "${{ runner.temp }}/local-evs-sample/",
                     "if-no-files-found": "error",
                     "retention-days": 1,
+                    "overwrite": True,
                 },
             },
         )

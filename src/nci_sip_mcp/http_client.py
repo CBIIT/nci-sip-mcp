@@ -792,14 +792,7 @@ class HttpClient:
         except HTTPError as exc:
             attempt.status, attempt.failure = exc.code, "http_status"
             failure = self._http_failure(exc, path, attempt)
-        except HTTPException as exc:
-            _require_transport_entry(attempt)
-            attempt.failure = _transport_failure(exc)
-            failure = _Transient(
-                self._redact(f"{self.label} request failed for {path}: invalid HTTP response"),
-                timed_out=_timed_out(exc),
-            )
-        except OSError as exc:
+        except (HTTPException, OSError) as exc:
             _require_transport_entry(attempt)
             attempt.failure = _transport_failure(exc)
             if _certificate_verification_failure(exc):
@@ -810,6 +803,14 @@ class HttpClient:
                         "verification failed"
                     ),
                     retryable=False,
+                )
+            elif attempt.overload:
+                # The controlled transport reported these headers before the body failed.
+                failure = self._status_failure(*attempt.overload, path, "", attempt)
+            elif isinstance(exc, HTTPException):
+                failure = _Transient(
+                    self._redact(f"{self.label} request failed for {path}: invalid HTTP response"),
+                    timed_out=_timed_out(exc),
                 )
             else:
                 failure = _Transient(

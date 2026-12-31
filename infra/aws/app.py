@@ -47,7 +47,8 @@ def synth(action: str, folder: Path, now: datetime, verify: Path | None) -> None
     with TemporaryDirectory() if verify is not None else nullcontext() as outdir:
         template = _template(action, folder, now, outdir)
     body = json.dumps(template, separators=(",", ":"))
-    require(len(body.encode()) <= INLINE_LIMIT, "template exceeds inline limit")
+    size = len(body.encode())
+    require(size <= INLINE_LIMIT, "template exceeds inline limit")
     if verify:
         raw = verify.read_bytes()
         require(len(raw) <= INLINE_LIMIT, "template exceeds inline limit")
@@ -57,7 +58,7 @@ def synth(action: str, folder: Path, now: datetime, verify: Path | None) -> None
             "unapproved template",
         )
     else:
-        sys.stdout.write(body + "\n")
+        sys.stdout.write(body if size == INLINE_LIMIT else body + "\n")
 
 
 def main(argv: list[str] | None = None) -> int:

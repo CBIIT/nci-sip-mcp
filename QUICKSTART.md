@@ -357,7 +357,7 @@ A shorter deadline is valid; the server skips a retry that cannot fit.
 Without a call deadline, CLI operations such as EVS index builds and sampling can wait
 up to 60 seconds for that retry, within the same attempt limit. The maximum pause caps
 only the group: the original request still waits out the full safe `Retry-After` from
-header arrival or skips the retry.
+header arrival or skips the retry, even if the response body is interrupted.
 Once overload headers arrive, a later rate refusal or deadline expiry reports the
 original HTTP status and any disclosable `Retry-After`, never a partial graph.
 

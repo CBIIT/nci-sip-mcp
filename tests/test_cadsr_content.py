@@ -453,8 +453,9 @@ class CaDSRContentBoundaryTest(CaDSRFixture):
             reply(
                 {
                     "DataElements": [
-                        {"publicId": "123", "version": "10"},
                         {"publicId": "123", "version": "2"},
+                        {"publicId": "123", "version": "10"},
+                        {"publicId": "123", "version": "3"},
                     ]
                 }
             ),

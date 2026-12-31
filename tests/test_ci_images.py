@@ -157,6 +157,7 @@ class ImageWorkflowTest(unittest.TestCase):
                 "companions": "${{ steps.select.outputs.companions }}",
                 "dependencies": "${{ steps.select.outputs.dependencies }}",
                 "aws": "${{ steps.select.outputs.aws }}",
+                "aws_test": "${{ steps.select.outputs.aws_test }}",
             },
         )
 
@@ -253,11 +254,18 @@ class ImageSelectionTest(unittest.TestCase):
         dependencies="false",
         code=0,
         aws="false",
+        aws_test=None,
     ):
         decisions, result = self.selected(base, head, event)
         self.assertEqual(
             decisions,
-            {"image": image, "companions": companions, "dependencies": dependencies, "aws": aws},
+            {
+                "image": image,
+                "companions": companions,
+                "dependencies": dependencies,
+                "aws": aws,
+                "aws_test": aws if aws_test is None else aws_test,
+            },
             result.stderr,
         )
         self.assertEqual(result.returncode, code, result.stderr)
@@ -291,6 +299,13 @@ class ImageSelectionTest(unittest.TestCase):
         self.commit("infra/aws/pyproject.toml")
         head = self.commit("infra/aws/pdm.lock")
         self.assert_selection(base, head, "false", "false", aws="true")
+
+    def test_server_code_selects_template_checks_without_an_aws_audit(self):
+        for path in ("src/nci_sip_mcp/config.py", "src/nci_sip_mcp/validation.py"):
+            with self.subTest(path=path):
+                base = self.git("rev-parse", "HEAD")
+                head = self.commit(path)
+                self.assert_selection(base, head, "true", "true", aws_test="true")
 
     def test_aws_code_changes_select_their_own_checks(self):
         base = self.git("rev-parse", "HEAD")
@@ -470,7 +485,13 @@ class ChangePathFailureTest(unittest.TestCase):
             self.assertEqual(result.returncode, 1, result.stderr)
             self.assertEqual(
                 dict(line.split("=", 1) for line in result.stdout.splitlines()),
-                {"image": "true", "companions": "true", "dependencies": "true", "aws": "true"},
+                {
+                    "image": "true",
+                    "companions": "true",
+                    "dependencies": "true",
+                    "aws": "true",
+                    "aws_test": "true",
+                },
             )
             self.assertIn("evidence is unavailable", result.stderr)
 
