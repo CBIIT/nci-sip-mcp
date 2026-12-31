@@ -11,6 +11,13 @@ For a governed deployment set `NCI_SIP_HTTP_AUTH_MODE=required` and
 only the operator may configure it. An absent or incomplete integration fails before listening.
 Required HTTP configuration cannot silently launch unrestricted stdio.
 
+The [administrator limits](../QUICKSTART.md#administrator-limits) are optional. Each process
+shares `NCI_SIP_MAX_CONCURRENT_CALLS` and `NCI_SIP_TOOL_STARTS_PER_SECOND` across adapters.
+Each server applies `NCI_SIP_API_MAX_CONCURRENT_CALLS`, `NCI_SIP_API_MIN_PAUSE_SECONDS` and
+`NCI_SIP_API_MAX_PAUSE_SECONDS` separately to each API group. These do not replace the
+required start rates. Only governed stateful HTTP uses `NCI_SIP_HTTP_MAX_SESSIONS_PER_PRINCIPAL`:
+the next open above the cap (default 4 per server) gets HTTP 503 without displacing a session.
+
 The factory receives `Settings` and returns `HTTPAuthIntegration(auth, token_verifier,
 authority_resolver)` from `nci_sip_mcp.http_auth`. It supplies:
 

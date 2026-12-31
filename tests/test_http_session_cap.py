@@ -248,6 +248,16 @@ class SessionManagerGuardTest(SessionCapTestCase):
 
 
 class SessionCapTest(SessionCapTestCase):
+    def test_configured_session_limit_refuses_the_next_open_for_that_principal(self):
+        self.restarted(PILOT_RATES, **GOVERNED, NCI_SIP_HTTP_MAX_SESSIONS_PER_PRINCIPAL="2")
+
+        async def scenario():
+            async with self.serving() as client:
+                tokens = (OWNER, OWNER, OWNER, "bob/lab/desk/1")
+                return [(await open_session(client, token)).status_code for token in tokens]
+
+        self.assertEqual(asyncio.run(scenario()), [200, 200, 503, 200])
+
     def test_the_fifth_session_is_refused_and_the_open_ones_go_on(self):
         async def scenario():
             async with self.serving() as client:
