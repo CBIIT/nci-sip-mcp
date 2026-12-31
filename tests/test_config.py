@@ -28,6 +28,18 @@ def settings_from(**environment):
 
 
 class SettingsTest(unittest.TestCase):
+    def test_unset_administrator_limits_keep_the_server_defaults(self):
+        defaults = {
+            "api_max_concurrent_calls": 8,
+            "http_max_sessions_per_principal": 4,
+            "max_concurrent_calls": 12,
+            "tool_starts_per_second": 290,
+            "api_min_pause_seconds": 2,
+            "api_max_pause_seconds": 180,
+        }
+        loaded = settings_from()
+        self.assertEqual({name: getattr(loaded, name, None) for name in defaults}, defaults)
+
     def test_http_listener_descriptor_is_the_one_given_and_may_be_zero(self):
         for descriptor in (0, 7):
             with self.subTest(descriptor=descriptor):

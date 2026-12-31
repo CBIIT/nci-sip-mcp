@@ -92,14 +92,21 @@ def _image_selected(event: str, paths: list[str] | None, patterns: tuple[str, ..
     )
 
 
+def _changed(paths: list[str] | None, pattern: str) -> bool:
+    return paths is None or any(fnmatchcase(path, pattern) for path in paths)
+
+
 def _write_selection(event: str, paths: list[str] | None) -> None:
     for job, patterns in NONINPUTS.items():
         selected = _image_selected(event, paths, patterns)
         print(f"{job}={str(selected).lower()}")
     dependencies = paths is None or any(dependency_path(path) for path in paths)
     print(f"dependencies={str(dependencies).lower()}")
-    aws = paths is None or any(fnmatchcase(path, AWS_INPUTS) for path in paths)
+    aws = _changed(paths, AWS_INPUTS)
     print(f"aws={str(aws).lower()}")
+    # Template tests load the server's Settings and its imports; the AWS audit does not.
+    aws_test = aws or _changed(paths, "src/nci_sip_mcp/*.py")
+    print(f"aws_test={str(aws_test).lower()}")
 
 
 def main() -> int:

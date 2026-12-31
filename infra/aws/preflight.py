@@ -7,10 +7,10 @@ import re
 from datetime import datetime, timedelta
 from ipaddress import IPv4Network, collapse_addresses
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 MAX_PREFIX = 27
 SANDBOX_EGRESS_COUNT = 3  # Support group, endpoint group and regional S3 prefix list.
@@ -38,6 +38,10 @@ type Digest = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
 type Image = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9._/-]*@sha256:[a-f0-9]{64}$")]
 
 
+class _LimitConflictError(ValueError):
+    """A fixed description of conflicting fields, safe to show without profile values."""
+
+
 class Record(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True, hide_input_in_errors=True)
 
@@ -50,6 +54,9 @@ class Record(BaseModel):
             raise ValueError(f"{name}: missing or unreadable") from exc
         except ValidationError as exc:
             error = exc.errors(include_input=False)[0]
+            cause = error.get("ctx", {}).get("error")
+            if isinstance(cause, _LimitConflictError):
+                raise ValueError(f"{name}: {cause}") from exc
             path = ".".join([name, *map(str, error["loc"])])
             reason = "missing" if error["type"] == "missing" else "invalid"
             raise ValueError(f"{path}: {reason}") from exc
@@ -117,6 +124,13 @@ class Profile(Record):
     evsStartsPerSecond: Annotated[int, Field(gt=0)]
     cadsrStartsPerSecond: Annotated[int, Field(gt=0)]
     ssisStartsPerSecond: Annotated[int, Field(gt=0)]
+    # Validate relations against server defaults, but bind and emit only explicit settings.
+    apiMaxConcurrentCalls: int = Field(default=8, ge=1)
+    httpMaxSessionsPerPrincipal: int = Field(default=4, ge=1, le=100)
+    maxConcurrentCalls: int = Field(default=12, ge=1, le=32)
+    toolStartsPerSecond: int = Field(default=290, ge=1, le=10_000)
+    apiMinPauseSeconds: int = Field(default=2, ge=1, le=10)
+    apiMaxPauseSeconds: int = Field(default=180, ge=1, le=3600)
     egress: Annotated[list[Destination], Field(min_length=1)]
     transit: list[Transit]
     concurrentJobs: Annotated[int, Field(ge=0)]
@@ -126,6 +140,14 @@ class Profile(Record):
     memoryPercent: Annotated[int, Field(gt=0, le=100)]
     tlsSecret: str
     policySecret: str
+
+    @model_validator(mode="after")
+    def check_limits(self) -> Self:
+        if self.apiMaxConcurrentCalls > self.maxConcurrentCalls:
+            raise _LimitConflictError("apiMaxConcurrentCalls must not exceed maxConcurrentCalls")
+        if self.apiMinPauseSeconds > self.apiMaxPauseSeconds:
+            raise _LimitConflictError("apiMinPauseSeconds must not exceed apiMaxPauseSeconds")
+        return self
 
 
 class Subnet(Record):
@@ -334,6 +356,6 @@ def preflight(folder: Path, now: datetime) -> tuple[Tier, Profile, Evidence]:
         require(not subnet.public, f"{label}: public addressing")
         _routes(subnet, p, e, label)
         zones.add(subnet.zone)
-    inputs = (t.model_dump_json() + p.model_dump_json()).encode()
+    inputs = (t.model_dump_json() + p.model_dump_json(exclude_unset=True)).encode()
     require(hashlib.sha256(inputs).hexdigest() == e.inputs, "unapproved tier or profile")
     return t, p, e

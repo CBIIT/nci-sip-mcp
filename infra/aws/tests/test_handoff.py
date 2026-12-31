@@ -104,15 +104,22 @@ class HandoffTest(unittest.TestCase):
         self.assertEqual(body, json.dumps(json.loads(body), separators=(",", ":")) + "\n")
 
     def test_the_inline_limit_admits_a_template_and_candidate_of_exactly_its_size(self):
-        body = self.invoke().removesuffix("\n")
+        template = json.loads(self.invoke())
+        template["Metadata"] = {"padding": ""}
+        size = len(json.dumps(template, separators=(",", ":")).encode())
+        template["Metadata"]["padding"] = "x" * (51_200 - size)
         path = self.folder / "handoff.json"
-        path.write_text(body)
-        with patch.object(app, "INLINE_LIMIT", len(body.encode())):
+        with patch.object(app, "_template", return_value=template):
+            body = self.invoke().encode()
+            self.assertEqual(len(body), 51_200)
+            path.write_bytes(body)
             self.assertEqual(self.invoke("--verify", str(path)), "")
-            path.write_text(body + " ")
+            path.write_bytes(body + b" ")
             self.assertEqual(
                 self.invoke("--verify", str(path), error="template exceeds inline limit"), ""
             )
+            template["Metadata"]["padding"] += "x"
+            self.assertEqual(self.invoke(error="template exceeds inline limit"), "")
 
     def test_an_unknown_action_is_refused_before_synthesis(self):
         with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as caught:

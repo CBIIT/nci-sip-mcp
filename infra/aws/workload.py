@@ -170,6 +170,16 @@ def _mcp(t: Tier, p: Profile, r: Release) -> dict:
         "POLICY_URL": p.policy,
         "RESOURCE": f"https://{t.host}/mcp",
     }
+    for field, variable in (
+        ("apiMaxConcurrentCalls", "NCI_SIP_API_MAX_CONCURRENT_CALLS"),
+        ("httpMaxSessionsPerPrincipal", "NCI_SIP_HTTP_MAX_SESSIONS_PER_PRINCIPAL"),
+        ("maxConcurrentCalls", "NCI_SIP_MAX_CONCURRENT_CALLS"),
+        ("toolStartsPerSecond", "NCI_SIP_TOOL_STARTS_PER_SECOND"),
+        ("apiMinPauseSeconds", "NCI_SIP_API_MIN_PAUSE_SECONDS"),
+        ("apiMaxPauseSeconds", "NCI_SIP_API_MAX_PAUSE_SECONDS"),
+    ):
+        if field in p.model_fields_set:
+            settings[variable] = str(getattr(p, field))
     probe = (
         "import urllib.request; urllib.request.build_opener(urllib.request.ProxyHandler({}))"
         ".open('http://127.0.0.1:8000/health',timeout=3).close()"

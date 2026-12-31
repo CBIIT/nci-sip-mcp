@@ -2,6 +2,7 @@
 
 from datetime import UTC, datetime
 from http import HTTPStatus
+from http.client import HTTPException
 from unittest.mock import patch
 from urllib.error import URLError
 
@@ -20,6 +21,11 @@ from nci_sip_mcp.invocation import call
 from nci_sip_mcp.request_policy import Exchange, using_request_policy
 
 ONCE = {"NCI_SIP_EVS_MAX_ATTEMPTS": "1"}
+EVS_HTTPS_ONCE = {
+    **ONCE,
+    "NCI_SIP_EVS_BASE_URL": "https://evs.invalid",
+    "NCI_SIP_EVS_FHIR_BASE_URL": "https://fhir.evs.invalid",
+}
 
 
 class ControlledRequests:
@@ -42,7 +48,7 @@ class ControlledRequests:
 
     def exchange(self, *, on_start, **_):
         on_start()
-        return self.answer()
+        return self.answer(on_start)
 
 
 class PausedApiTestCase(LimitedApiTestCase):
@@ -76,6 +82,70 @@ class PausedApiTestCase(LimitedApiTestCase):
 
 
 class PauseTest(PausedApiTestCase):
+    def test_configured_minimum_sets_the_bare_pause_and_longest_in_call_retry(self):
+        with self.subTest(advice=None):
+            self.restarted(**ONCE, NCI_SIP_API_MIN_PAUSE_SECONDS="5")
+            self.fail_once(refused(429))
+            self.advance_pause(5)
+
+        for advice, starts in (("5", [0, 5]), ("6", [0])):
+            with self.subTest(advice=advice), deadline_scope(20):
+                self.restarted(NCI_SIP_API_MIN_PAUSE_SECONDS="5", NCI_SIP_EVS_MAX_ATTEMPTS="2")
+                now = self.start_recording()
+                self.wire.script.append(refused(429, advice))
+                answer = call("read", self.read)
+                self.assertEqual(self.wire.offsets(now), starts)
+                if advice == "5":
+                    self.assertEqual(answer, {"ok": True})
+                else:
+                    self.assertEqual(answer["error"]["details"]["retryAfter"], "6")
+
+    def test_configured_maximum_cuts_the_shared_pause_not_the_original_advice(self):
+        self.restarted(**ONCE, NCI_SIP_API_MAX_PAUSE_SECONDS="90")
+        now = self.start_recording()
+        self.wire.script.append(refused(503, "300"))
+        error = call("read", self.read)["error"]
+        self.assertEqual(error["details"]["retryAfter"], "300")
+        self.advance_pause(90)
+        self.assertEqual(self.next_start(now), [90])
+
+    def test_api_pause_capped_warns_once_only_for_safe_advice_above_the_maximum(self):
+        warning = {
+            "event": "api_pause_capped",
+            "level": "WARNING",
+            "surface": "evs",
+            "requestedSeconds": 300,
+            "appliedSeconds": 180,
+        }
+        echo = "00000300"
+        for advice, maximum, expected in (
+            ("300", "180", [warning]),
+            ("120", "180", []),
+            ("180", "180", []),
+            (echo, "180", []),
+            ("120", "90", [warning | {"requestedSeconds": 120, "appliedSeconds": 90}]),
+        ):
+            with self.subTest(advice=advice, maximum=maximum), captured() as stream:
+                self.restarted(
+                    **EVS_HTTPS_ONCE,
+                    NCI_SIP_EVS_LICENSE_KEY=echo,
+                    NCI_SIP_API_MAX_PAUSE_SECONDS=maximum,
+                )
+                self.fail_once(refused(429, advice))
+                actual = records(stream, "api_pause_capped")
+                for record in actual:
+                    del record["timestamp"], record["correlationId"]
+                self.assertEqual(actual, expected)
+
+    def test_a_numeric_credential_echo_neither_warns_nor_extends_the_pause(self):
+        self.restarted(**EVS_HTTPS_ONCE, NCI_SIP_EVS_LICENSE_KEY="300000.0")
+        with captured() as stream:
+            self.fail_once(refused(429, "300000"))
+        paused = call("read", self.read)["error"]
+        self.assertEqual(
+            (records(stream, "api_pause_capped"), paused["details"]["retryAfter"]), ([], "2")
+        )
+
     def test_only_overload_answers_pause_the_api(self):
         for status, pause in ((429, 2), (503, 2), (504, 2), (500, 0), (502, 0), (404, 0)):
             with self.subTest(status=status):
@@ -167,7 +237,7 @@ class PauseTest(PausedApiTestCase):
     def test_a_buffered_provider_without_header_notice_pauses_on_return(self):
         starts, answers = [], [Exchange(503, {"Retry-After": "5"}, b"")]
 
-        def answer():
+        def answer(_on_start):
             # The policy reads the bounded error body itself, so the headers come with it.
             starts.append(self.clock.now)
             self.clock.advance(3)
@@ -209,6 +279,45 @@ class RetryDuringPauseTest(PausedApiTestCase):
                 self.wire.script.append(refused(status, "2", SlowBody(self.clock, elapsed)))
                 self.assertEqual(self.read(), {"ok": True})
                 self.assertEqual(self.wire.offsets(now), [0, 2])
+
+    def test_deadline_free_retry_honours_uncapped_advice_from_header_arrival(self):
+        self.restarted(NCI_SIP_API_MAX_PAUSE_SECONDS="10", NCI_SIP_EVS_MAX_ATTEMPTS="2")
+        for elapsed in (0, 3):
+            with self.subTest(body_seconds=elapsed):
+                now = self.start_recording()
+                self.wire.script.append(refused(503, "30", SlowBody(self.clock, elapsed)))
+                self.assertEqual(self.read(), {"ok": True})
+                self.assertEqual(self.wire.offsets(now), [0, 30])
+
+    def test_interrupted_overload_body_keeps_the_header_status_and_retry_time(self):
+        for failure in (OSError, HTTPException):
+            with self.subTest(failure=failure, advice=30):
+                self.assertEqual(self.interrupted_overload(failure, "30"), ([0, 30], {"ok": True}))
+            with self.subTest(failure=failure, advice=61):
+                starts, result = self.interrupted_overload(failure, "61")
+                self.assertEqual(starts, [0])
+                self.assertEqual(result["error"]["code"], "upstream_unavailable")
+                self.assertEqual(
+                    result["error"]["details"],
+                    {"surface": "evs", "status": 503, "attempts": 1, "retryAfter": "61"},
+                )
+
+    def interrupted_overload(self, failure, advice):
+        starts = []
+        now = self.clock.now
+
+        def answer(on_start):
+            starts.append(self.clock.now - now)
+            if len(starts) == 1:
+                on_start.on_headers(503, advice)
+                self.clock.advance(15)  # The shared pause has ended, but the advice has not.
+                raise failure("body interrupted")
+            return Exchange(200, {}, b'{"ok": true}')
+
+        with using_request_policy(ControlledRequests(answer)):
+            self.restarted(NCI_SIP_API_MAX_PAUSE_SECONDS="10", NCI_SIP_EVS_MAX_ATTEMPTS="2")
+        result = call("read", self.read)
+        return starts, result
 
     def test_an_ineligible_retry_preserves_the_original_overload_and_advice(self):
         for status, advice in ((503, None), (503, "7"), (429, "7"), (504, "7")):

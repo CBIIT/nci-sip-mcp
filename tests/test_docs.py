@@ -40,7 +40,12 @@ from nci_sip_mcp.audit import (
 )
 from nci_sip_mcp.bounds import MAX_TRAVERSAL_REQUESTS
 from nci_sip_mcp.cli import build_parser
-from nci_sip_mcp.config import DEFAULT_CALL_DEADLINE_SECONDS, DEFAULT_EXCLUSION_ROLE_CODES, Settings
+from nci_sip_mcp.config import (
+    DEFAULT_CALL_DEADLINE_SECONDS,
+    DEFAULT_EXCLUSION_ROLE_CODES,
+    MAX_HTTP_SESSIONS_PER_PRINCIPAL,
+    Settings,
+)
 from nci_sip_mcp.context import Context
 from nci_sip_mcp.errors import CORRELATION_ID_FORM, MAX_ECHOED_NAME, ErrorCode, correlated
 from nci_sip_mcp.evs import LICENSE_KEY_HEADER
@@ -52,7 +57,6 @@ from nci_sip_mcp.server import MAX_RESOURCE_URI, create_mcp
 from nci_sip_mcp.traffic_identity import IdentitySnapshot, installation_label, user_agent
 from nci_sip_mcp.transport import (
     GRACEFUL_SHUTDOWN_SECONDS,
-    MAX_HTTP_SESSIONS_PER_PRINCIPAL,
     MAX_INITIALIZE_BYTES,
     MAX_INITIALIZE_ENTRIES,
     MAX_REQUEST_ENTRIES,

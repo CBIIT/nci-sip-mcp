@@ -112,11 +112,32 @@ class RequiredCommandTest(unittest.TestCase):
             ):
                 with self.subTest(job=job, event=event, selected=selected, result=result):
                     needs = {
-                        "changes": {"result": "success", "outputs": {"aws": selected}},
+                        "changes": {
+                            "result": "success",
+                            "outputs": {"aws": selected, "aws_test": selected},
+                        },
                         job: {"result": result},
                     }
                     process = self.run_gate(needs, event)
                     self.assertEqual(process.returncode, code, process.stderr)
+
+    def test_server_only_pr_can_skip_aws_audit_but_not_the_template_check(self):
+        for output, result, code in (
+            ("true", "success", 0),
+            ("true", "skipped", 1),
+            ("", "skipped", 1),
+        ):
+            with self.subTest(output=output, result=result):
+                needs = {
+                    "changes": {
+                        "result": "success",
+                        "outputs": {"aws": "false", "aws_test": output},
+                    },
+                    "aws-audit": {"result": "skipped"},
+                    "aws-test": {"result": result},
+                }
+                process = self.run_gate(needs)
+                self.assertEqual(process.returncode, code, process.stderr)
 
     def test_successful_required_checks_are_enough_without_mutation_evidence(self):
         for event, ref in (

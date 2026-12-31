@@ -52,6 +52,8 @@ NEOPLASM = concept(
 )
 KINASE = concept("C40704", "Receptor Tyrosine Kinase Inhibition")
 NCIT_INDEX_RECOVERY = "Select a compatible NCIt snapshot or supply the correct NCIt data directory."
+# Reserve part of AnyIO's 40 workers for /ready and other server work.
+SERVER_WORKER_RESERVE = 8
 
 
 class ParserTest(unittest.TestCase):
@@ -753,6 +755,35 @@ class MainTest(unittest.TestCase):
         self.assertEqual((code, printed), (0, None))
         server.run.assert_called_once_with()
         self.assertIsInstance(create.call_args.kwargs["context"], Context)
+
+    def test_serve_validates_administrator_limits_before_starting(self, _):
+        group = "NCI_SIP_API_MAX_CONCURRENT_CALLS"
+        process = "NCI_SIP_MAX_CONCURRENT_CALLS"
+        minimum = "NCI_SIP_API_MIN_PAUSE_SECONDS"
+        # Exercise the dependent edges against non-default process and pause limits.
+        for variable, low, high, other in (
+            (group, 1, 16, {process: "16"}),
+            ("NCI_SIP_HTTP_MAX_SESSIONS_PER_PRINCIPAL", 1, 100, {}),
+            (process, 1, 40 - SERVER_WORKER_RESERVE, {group: "1"}),
+            ("NCI_SIP_TOOL_STARTS_PER_SECOND", 1, 10_000, {}),
+            (minimum, 1, 10, {"NCI_SIP_CALL_DEADLINE_SECONDS": "0.25"}),
+            ("NCI_SIP_API_MAX_PAUSE_SECONDS", 3, 3600, {minimum: "3"}),
+        ):
+            for value in (low, high, low - 1, high + 1, "bad"):
+                with (
+                    self.subTest(variable=variable, value=value),
+                    patch("nci_sip_mcp.cli.create_mcp") as create,
+                ):
+                    code, printed, stderr = self.run_cli("serve", **other, **{variable: str(value)})
+                    if value in (low, high):
+                        self.assertEqual((code, printed, stderr), (0, None, ""))
+                        create.return_value.run.assert_called_once_with()
+                    else:
+                        self.assertEqual((code, printed), (1, None))
+                        error = json.loads(stderr)["error"]
+                        self.assertEqual(error["code"], "invalid_request")
+                        self.assertEqual(error["details"]["parameter"], variable)
+                        create.assert_not_called()
 
     def test_http_transport_can_be_selected_by_environment_or_cli_override(self, _):
         for arguments, environment in (
