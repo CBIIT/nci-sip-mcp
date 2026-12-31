@@ -253,6 +253,7 @@ class _Reader:
         self.names: dict[str, str] = {}
         self.pending: _Pending | None = None
         self.done: set[str] = set()
+        self.unmatched_axioms: set[str] = set()
 
     def take(self, node: ElementTree.Element) -> Iterator[FileRecord]:
         if node.tag not in _TOP_LEVEL:
@@ -262,8 +263,11 @@ class _Reader:
         elif node.tag == f"{_OWL}Axiom":
             self._join(node)
         else:
+            pending = _pending(node, self.header, self.names)
+            if pending.code in self.unmatched_axioms:
+                raise _unreadable(f"an axiom of concept {pending.code} precedes its class")
             yield from self.finish()
-            self.pending = _pending(node, self.header, self.names)
+            self.pending = pending
 
     def finish(self) -> Iterator[FileRecord]:
         if self.pending is not None:
@@ -287,7 +291,7 @@ class _Reader:
         elif source in self.done:
             raise _unreadable(f"an axiom of concept {source} does not follow it")
         elif re.fullmatch(NCIT_CODE_FORM, source):
-            raise _unreadable(f"an axiom of concept {source} precedes its class")
+            self.unmatched_axioms.add(source)
 
 
 def _resource(node: ElementTree.Element, name: str) -> str:
