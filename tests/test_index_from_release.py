@@ -5,7 +5,7 @@ import socket
 import sys
 import threading
 from contextlib import nullcontext, redirect_stderr, redirect_stdout
-from errno import ENOSPC
+from errno import EINVAL, ENOSPC
 from hashlib import sha256
 from http.server import HTTPServer
 from pathlib import Path
@@ -534,6 +534,16 @@ class ReleaseArchiveTest(MCPSessionTestCase):
                 error = self.refused()
 
                 self.assertEqual(error["code"], "upstream_unavailable", error)
+
+    def test_zip_directory_einval_is_a_structured_refusal(self):
+        """Given an invalid ZIP directory seek, when parsed, then refusal is structured."""
+        with patch(
+            "nci_sip_mcp.release_archive.zipfile.ZipFile",
+            side_effect=OSError(EINVAL, "invalid archive directory offset"),
+        ):
+            error = self.refused()
+
+        self.assertEqual(error["code"], "upstream_unavailable", error)
 
     def test_property_axioms_join_declared_properties_and_preserve_qualifier_values(self):
         """Given property axioms, when read, then they join entries with lossless qualifiers."""
