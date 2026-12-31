@@ -84,6 +84,25 @@ provenance:
         the enclosing provenance supplies. No graph provenance appears because that tool reads no graph
       optional: true
       of: A4.3
+    archive:
+      content: >-
+        The address of the NCIt release archive (Thesaurus.OWL.zip) the item was built from:
+        present exactly on NCIt index items of a build from a release archive, and in the
+        manifest of the index-build result
+      optional: true
+      of: A4.4
+    member:
+      content: >-
+        The archive member the item was read from (Thesaurus.owl): present exactly where
+        archive is
+      optional: true
+      of: A4.4
+    sha256:
+      content: >-
+        The SHA-256 of that archive in lowercase hexadecimal, computed by the server on download:
+        present exactly where archive is
+      optional: true
+      of: A4.4
 traversal:
   title: The provenance record of an item reached by traversal
   about: The provenance record, with these fields added (A4.2).

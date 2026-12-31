@@ -878,6 +878,9 @@ not. The same fields everywhere:
 | `correlationId` | The call's `_meta.correlationId`, or one the server generated; the same in every item of the call and in the error record |
 | `upstream` | Origin fields the platform supplied, unchanged, including in a cached upstream answer. Joined handling may bundle those fields with their actual request origins: GDC values name the map row and separately read map-set record/URI; grounding retains that GDC origin even for an empty hop. Result-level provenance retains the origin of the concept, mapset or graphs read even when no rows match. Absent on NCIt index items and where no answer supplied origin fields (release reports, caDSR call-level provenance and empty search pages) |
 | `attribution` | Licence or copyright text supplied upstream for that item. Omitted when none was supplied; an edge's licence is not copied onto its target concept |
+| `archive` | The address of the NCIt release archive an index item was built from; present only on items of a build from a release archive, and in the `index-build` result's manifest |
+| `member` | The archive member the item was read from (`Thesaurus.owl`); present exactly where `archive` is |
+| `sha256` | The archive's SHA-256 in lowercase hexadecimal, computed on download; present exactly where `archive` is |
 | `graphs`, `registry` | The graph-joined tools name both graph identities; cross-domain results include `registry` where caDSR content participates. An unpublished registry has no invented release identifier |
 
 **caDSR citations:** cite each item's own `publicId`, `version` (where supplied),
