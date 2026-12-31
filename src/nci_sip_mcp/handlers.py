@@ -439,8 +439,9 @@ def index_build(
     `archive/<release>_Release/Thesaurus.OWL.zip` under `NCI_SIP_EVS_FTP_URL`, never from the
     alias of the latest release, and no EVS REST request is made. A reply that is not a complete
     ZIP, or a file that declares another release, is refused. `sha256`, when given, must equal the
-    archive's SHA-256; the digest is always recorded in the provenance of the build and of each
-    concept, beside the archive and member. `deprecatedWithoutRetiredStatus` counts the concepts
+    archive's SHA-256 in lowercase hexadecimal; the digest is always recorded in the result and in
+    the provenance of each concept, beside the archive and member.
+    `deprecatedWithoutRetiredStatus` counts the concepts
     the file marks deprecated that stay active, having no Retired_Concept status.
     """
     if release is None:

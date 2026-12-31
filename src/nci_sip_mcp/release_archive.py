@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 import zipfile
+import zlib
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from tempfile import TemporaryFile
@@ -127,7 +128,7 @@ def _verify_zip(archive: IO[bytes], release: str, url: str) -> None:
             with opened.open(member) as stream:
                 while stream.read(_CHUNK):
                     pass
-    except zipfile.BadZipFile, KeyError, EOFError:
+    except zipfile.BadZipFile, KeyError, EOFError, zlib.error:
         raise _not_published(release, url, "the reply is not a complete ZIP archive") from None
 
 

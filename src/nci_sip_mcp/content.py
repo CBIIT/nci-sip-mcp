@@ -567,17 +567,17 @@ def search_concepts(
     or expand_value_set confirms.
 
     Returns results with the concept's code, name, active flag, and the status and leaf flag EVS
-    gives where it gives them, but no sections, so read a concept by code for its definitions.
-    Semantic and hybrid results come from the index, so their provenance has no sourceUri or
-    upstream. Also totalKnown and nextCursor: pass nextCursor
-    back unchanged as cursor for the next page. Lexical and typeahead keep EVS order and have no
-    scores. Lexical matchedOn is the EVS highlight: the matched text, not a field name, with the
-    query's terms between <em> and </em>. Semantic and hybrid carry a score (not comparable
-    between queries) and matchedOn naming name, synonym or definition; exact preferred names win
-    ties.
-    Every lexical/typeahead hit, and an empty page, names the actual search-page URL in sourceUri
-    with all text, type, paging, status and filter parameters. Other tools' URIs are unchanged.
-    Cursors bind the exact applied filters, and values are not trimmed or case folded.
+    gives where it gives them (from an index built from a release archive, two or more status values
+    come as statuses, in file order, without status), but no sections; read a concept by code for
+    its definitions. Semantic and hybrid results come from the index, so their provenance has no
+    sourceUri or upstream. Also totalKnown and nextCursor: pass nextCursor back unchanged as cursor
+    for the next page. Lexical and typeahead keep EVS order and have no scores. Lexical matchedOn is
+    the EVS highlight: the matched text, not a field name, with the query's terms between <em> and
+    </em>. Semantic and hybrid carry a score (not comparable between queries) and matchedOn naming
+    name, synonym or definition; exact preferred names win ties. Every lexical/typeahead hit, and an
+    empty page, names the actual search-page URL in sourceUri with all text, type, paging, status
+    and filter parameters. Other tools' URIs are unchanged. Cursors bind the exact applied filters,
+    and values are not trimmed or case folded.
 
     Text beyond its published maxLength is invalid_request, never shortened. URL-carried
     text also has a 7,000-byte encoded request-target ceiling including filters and pins.

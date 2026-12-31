@@ -6,11 +6,11 @@
 archive of that release, `archive/<release>_Release/Thesaurus.OWL.zip`, from the EVS file server
 and makes no EVS REST request. It never follows the alias of the latest release. A name the server
 does not have is `not_found`, and a file that declares another release is `release_mismatch`.
-`--sha256` checks the archive's digest; a different digest is `invalid_request`. In each of these
+`--sha256`, in lowercase hexadecimal, checks the archive's digest; a different digest is `invalid_request`. In each of these
 cases nothing is imported and the working index keeps serving. The build is not activated.
 
-The archive, its member `Thesaurus.owl` and the archive's SHA-256 are in the manifest's
-`provenance` and in the provenance of every concept of the build. Each concept carries what the file
+The archive, its member `Thesaurus.owl` and the archive's SHA-256 are in the `index-build`
+result (its `manifest.provenance`) and in the provenance of every concept of the build. Each concept carries what the file
 states and nothing else; for example it has no `leaf`. `active` is false exactly when one of its
 statuses is `Retired_Concept`. A concept with two or more statuses has no `status`; the new field
 `statuses` then lists them all in file order. Concepts with one status are shown as before.

@@ -12,7 +12,6 @@ from terminology_semantic_index import evaluation_sets
 from terminology_semantic_index.catalog import Embedding, Manifest
 from terminology_semantic_index.engine import SemanticIndex
 from terminology_semantic_index.ingest import (
-    DuplicateKeyError,
     SourceRecord,
     SourceRelease,
 )
@@ -156,14 +155,7 @@ def archive_build(
             _file_record(raw, identity, origin, deprecated)
             for raw in release_archive.concepts(archive, declared)
         )
-        try:
-            built = open_index(context).build(records, [identity], PROFILE, kind="production")
-        except DuplicateKeyError:
-            raise PlatformError(
-                "upstream_unavailable",
-                f"The archive of NCIt release {release} lists a concept twice; nothing imported.",
-                surface="evs",
-            ) from None
+        built = open_index(context).build(records, [identity], PROFILE, kind="production")
     return built, origin, deprecated[0]
 
 

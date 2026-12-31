@@ -540,7 +540,7 @@ Serving uses `Context.index: IndexPort`; CLI operators open the package directly
    request. It verifies the archive and that the file declares the requested release, then
    streams each class with its axioms into a file record of its own (`release_archive.py`)
    and builds an inactive snapshot; a duplicate code discards the build. The archive, member and
-   SHA-256 go into the build's provenance and each concept's payload.
+   SHA-256 go into the `index-build` result and every concept's provenance and payload.
 6. When the active build changes, `index-activate` changes the manifest in one transaction and marks every completed
    build except it and its predecessor `superseded`, which hides them from every read at once.
    The superseded builds

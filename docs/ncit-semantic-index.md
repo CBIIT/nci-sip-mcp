@@ -234,11 +234,12 @@ pdm run nci-sip-mcp index-builds
 ```
 
 The build downloads `archive/<release>_Release/Thesaurus.OWL.zip` in one attempt and checks that the
-reply is a ZIP (the server answers an unknown name with an HTML page), the optional SHA-256, the member
+reply is a ZIP (the server answers an unknown name with an HTML page), the optional SHA-256 (lowercase
+hexadecimal), the member
 `Thesaurus.owl`, its size and CRC, and that the file declares the requested release, before the first index
 write. Each class with its axioms becomes one record of what the file states; a duplicate code fails the
 build. `active` is false exactly when a `P310` status is `Retired_Concept`. The archive, member and digest
-are recorded in the build's provenance and in every concept's. It then embeds
+are recorded in the `index-build` result and every concept's provenance. It then embeds
 into a `building` snapshot and marks it complete only after all batches succeed. Interrupted
 partial builds never serve or activate; stale work is reaped after checking its builder lease.
 

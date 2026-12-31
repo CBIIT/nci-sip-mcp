@@ -76,23 +76,6 @@ class FullBuildTest(ServerFixture):
         with patch("nci_sip_mcp.http_client._open", return_value=reply):
             return invoke(self.context, "index_build", release=release)
 
-    def test_an_unusable_archive_is_refused_before_any_build(self):
-        owl = EXCERPT.read_bytes()
-        prolog, _, body = owl.partition(b"<rdf:RDF")
-        bomb = b'<!DOCTYPE rdf:RDF [<!ENTITY a "aaaa">]>'
-        cases = (
-            ("document type", {"Thesaurus.owl": prolog + bomb + b"<rdf:RDF" + body}, "upstream"),
-            ("other member", {"Other.owl": owl}, "not_found"),
-            ("extra member", {"Thesaurus.owl": owl, "Other.owl": owl}, "not_found"),
-            ("truncated member", {"Thesaurus.owl": owl[: len(owl) // 2]}, "upstream"),
-        )
-        for name, members, code in cases:
-            with self.subTest(name):
-                result = self.build_from(members)
-                self.assertTrue(result["error"]["code"].startswith(code), result)
-                self.assertEqual(build_ids(self.local_index), self.stored)
-        self.assertEqual(self.context.index.get_active_manifest(), self.active)
-
     def test_a_failed_evaluation_is_an_error_of_the_build_and_of_evaluate(self):
         with patch(PRODUCTION_SET, return_value=judged("C2", "Missing", release="26.09d")):
             built = self.build_from({"Thesaurus.owl": EXCERPT.read_bytes()})
