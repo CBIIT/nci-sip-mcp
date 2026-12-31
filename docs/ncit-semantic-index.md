@@ -328,8 +328,10 @@ you can build the new index while the old server still answers.
   build is removed its `-wal` file can take the size of one more. Plan about 16 GB, besides the old file and
   temporary space.
 - **Time and memory:** `index-build` took 47 minutes for 26.11e on an Apple M2 Pro with 16 GB on 24 December
-  2026, with the former EVS REST download and the evaluation, and used up to 2.9 GB of memory; the archive
-  path has not been timed yet. The model was already on disk.
+  2026, with the former EVS REST download and the evaluation, and used up to 2.9 GB of memory. The real
+  26.11e archive build used one EVS request, took 2,016.67 seconds (about 34 minutes), and peaked at
+  570,851,328 bytes of memory. It was run on code `a4ff3da6` and was not activated; the model was already
+  on disk.
   On the same computer `index-rebuild` took 33 and 36 minutes on 27 December from the stored records, without a
   download; other programs were working during the longer one. Both runs used up to 2.9 GB of memory too.
   An interrupted build starts again from the beginning.

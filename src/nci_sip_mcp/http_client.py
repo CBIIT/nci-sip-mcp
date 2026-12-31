@@ -18,6 +18,7 @@ unaccounted redirect hops or reuse an earlier hop's timeout.
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import logging
@@ -383,6 +384,7 @@ def _copy_bounded(
         written += len(chunk)
         if written > limit:
             # One chunk past the limit is read, so `reached` is a lower bound.
+            attempt.failure = "too_large"
             raise UpstreamTooLargeError(
                 f"{label} exceeded {limit} bytes ({bound})",
                 bound=bound,
@@ -395,6 +397,18 @@ def _copy_bounded(
         except OSError as exc:
             attempt.failure = "local_io"
             attempt.error_type = type(exc).__name__
+            if exc.errno == errno.ENOSPC:
+                raise PlatformError(
+                    "internal_error",
+                    "Index storage is unavailable. Free space in the temporary directory or "
+                    "set TMPDIR to a directory with enough space, then rerun index-build.",
+                ) from None
+            if exc.errno == errno.ENOSPC:
+                raise PlatformError(
+                    "internal_error",
+                    "Index storage is unavailable. Free space in the temporary directory or "
+                    "set TMPDIR to a directory with enough space, then rerun index-build.",
+                ) from None
             raise
     return digest.hexdigest(), written
 
@@ -1076,11 +1090,7 @@ class HttpClient:
         return self._run(request, path, json_response=False)
 
     def download(self, path: str, sink: BinaryIO, limit: int) -> tuple[str, str]:
-        """Copy one file into `sink` in chunks, at most `limit` bytes; one attempt, no replay.
-
-        Returns the reply's content type and the SHA-256 of what was written. A file is too large
-        to hold in memory, so it bypasses the buffered read and `max_response_bytes`.
-        """
+        """Stream one bounded file once into a sink and return its content type and SHA-256."""
         request = self._request(path, None, headers={"Accept": "application/zip"})
         if self.request_policy is not None:
             with self.request_policy.request(request):
@@ -1091,6 +1101,9 @@ class HttpClient:
             self._enter(attempt)
             with _open(request, self.timeout_seconds) as response:
                 attempt.status = response.status
+                self._require_finished(
+                    response.status, response.headers.get("Retry-After"), path, attempt
+                )
                 digest, written = _copy_bounded(
                     response, sink, limit, f"{self.label} file {path}", self.size_bound, attempt
                 )
@@ -1098,9 +1111,8 @@ class HttpClient:
                 if written < declared_length:
                     raise IncompleteRead(b"", declared_length - written)
                 return response.headers.get_content_type(), digest
-        except UpstreamTooLargeError:
-            attempt.failure = "too_large"
-            raise
+        except _Transient as failure:
+            raise self._unavailable(failure, 1, 0, failure.http_details(self._redact)) from failure
         except (HTTPError, HTTPException, OSError) as exc:
             if attempt.failure == "local_io":
                 raise

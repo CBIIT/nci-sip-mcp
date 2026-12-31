@@ -13,6 +13,7 @@ import zipfile
 import zlib
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
+from datetime import date
 from tempfile import TemporaryFile
 from typing import IO, Literal
 from xml.etree import ElementTree
@@ -36,6 +37,7 @@ _OWL = "{http://www.w3.org/2002/07/owl#}"
 _NCIT = "{http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#}"
 _DC = "{http://purl.org/dc/elements/1.1/}"
 _ZIP_TYPES = frozenset({"application/zip", "application/x-zip-compressed"})
+_SUPPORTED_COMPRESSION = frozenset({zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED})
 _CHUNK = 1024 * 1024
 _MONTHS = (
     "January",
@@ -134,6 +136,8 @@ def _verify_zip(archive: IO[bytes], release: str, url: str) -> None:
                     limit=MAX_MEMBER_BYTES,
                     reached=member.file_size,
                 )
+            if member.compress_type not in _SUPPORTED_COMPRESSION:
+                raise _unreadable(f"{MEMBER_NAME} uses unsupported ZIP compression")
             try:
                 with opened.open(member) as stream:
                     while stream.read(_CHUNK):
@@ -174,7 +178,10 @@ def _iso_date(ontology: ElementTree.Element) -> str:
     match = re.fullmatch(r"([A-Z][a-z]+) ([0-9]{1,2}), ([0-9]{4})", text)
     if match is None or match[1] not in _MONTHS:
         raise _unreadable("its dc:date is not a date such as September 28, 2026")
-    return f"{match[3]}-{_MONTHS.index(match[1]) + 1:02d}-{int(match[2]):02d}"
+    try:
+        return date(int(match[3]), _MONTHS.index(match[1]) + 1, int(match[2])).isoformat()
+    except ValueError:
+        raise _unreadable("its dc:date is not a valid calendar date") from None
 
 
 def _unreadable(reason: str) -> PlatformError:
@@ -201,6 +208,8 @@ def _events(
         with opened.open(MEMBER_NAME) as stream:
             try:
                 yield from ElementTree.iterparse(stream, events=kinds)  # noqa: S314 - see above
+            except LookupError:
+                raise _unreadable(f"{MEMBER_NAME} uses an unsupported XML encoding") from None
             except ElementTree.ParseError:
                 raise _unreadable(f"{MEMBER_NAME} is not complete RDF/XML") from None
 
@@ -241,6 +250,7 @@ class _Pending:
     record: FileRecord
     statuses: list[str]
     texts: dict[str, list[_Entry]]
+    properties: list[_Entry]
 
     def finished(self) -> FileRecord:
         record = self.record | self.texts | {"active": RETIRED_STATUS not in self.statuses}
@@ -312,12 +322,13 @@ def _pending(node: ElementTree.Element, header: Header, names: dict[str, str]) -
     code, name = values.get("NHC0", [""])[0], values.get("P108", [""])[0]
     if not code or not name:
         raise _unreadable("a class has no NHC0 code or P108 preferred name")
+    properties = _properties(literals, names)
     record: FileRecord = {
         "code": code,
         "name": name,
         "terminology": "ncit",
         "version": header.version,
-        "properties": _properties(literals, names),
+        "properties": properties,
     }
     if node.findtext(f"{_OWL}deprecated") == "true":
         record["deprecated"] = True
@@ -325,7 +336,7 @@ def _pending(node: ElementTree.Element, header: Header, names: dict[str, str]) -
         "synonyms": _texts(values, _SYNONYMS, "name"),
         "definitions": _texts(values, _DEFINITIONS, "definition"),
     }
-    return _Pending(code, record, list(dict.fromkeys(values.get("P310", []))), texts)
+    return _Pending(code, record, list(dict.fromkeys(values.get("P310", []))), texts, properties)
 
 
 def _grouped(literals: list[tuple[str, str]]) -> dict[str, list[str]]:
@@ -335,13 +346,16 @@ def _grouped(literals: list[tuple[str, str]]) -> dict[str, list[str]]:
     return values
 
 
-def _properties(literals: list[tuple[str, str]], names: dict[str, str]) -> list[dict[str, str]]:
+def _properties(literals: list[tuple[str, str]], names: dict[str, str]) -> list[_Entry]:
     """Every literal the record does not keep under a name of its own, with its declared name."""
-    return [
-        {"code": key, "type": names.get(key, key), "value": text}
-        for key, text in literals
-        if key not in _OWN
-    ]
+    properties: list[_Entry] = []
+    for key, text in literals:
+        if key not in _OWN:
+            entry: _Entry = {"code": key, "value": text}
+            if name := names.get(key):
+                entry["type"] = name
+            properties.append(entry)
+    return properties
 
 
 def _texts(values: dict[str, list[str]], kinds: Mapping[str, str | None], key: str) -> list[_Entry]:
@@ -361,19 +375,46 @@ _TEXT_FIELDS = {
 
 
 def _annotate(pending: _Pending, axiom: ElementTree.Element) -> None:
-    """Join an axiom's qualifiers to its text; a second axiom of one text adds an entry."""
+    """Join an axiom's qualifiers to its matching literal; a second axiom adds an entry."""
     prop = _resource(axiom, "annotatedProperty")
-    if prop not in _TEXT_FIELDS:
-        return
-    field, key = _TEXT_FIELDS[prop]
     target = axiom.findtext(f"{_OWL}annotatedTarget")
-    entries = [e for e in pending.texts[field] if (e["property"], e[key]) == (prop, target)]
+    entries, record_field = _annotation_entries(pending, prop, target)
     if not entries:
-        raise _unreadable(f"an axiom of concept {pending.code} annotates text it does not state")
-    qualifiers = dict(_literals(axiom))
-    entry = _unqualified(entries, pending.texts[field])
+        raise _unreadable(
+            f"an axiom of concept {pending.code} annotates a property value it does not state"
+        )
+    qualifiers = _qualifiers(axiom)
+    entry = _unqualified(entries, record_field)
     entry["qualifiers"] = qualifiers
     entry.update((_QUALIFIERS[k], v) for k, v in qualifiers.items() if k in _QUALIFIERS)
+
+
+def _annotation_entries(
+    pending: _Pending, prop: str, target: str | None
+) -> tuple[list[_Entry], list[_Entry]]:
+    if text_field := _TEXT_FIELDS.get(prop):
+        field, key = text_field
+        return (
+            [
+                entry
+                for entry in pending.texts[field]
+                if (entry["property"], entry[key]) == (prop, target)
+            ],
+            pending.texts[field],
+        )
+    return (
+        [
+            entry
+            for entry in pending.properties
+            if (entry["code"], entry["value"]) == (prop, target)
+        ],
+        pending.properties,
+    )
+
+
+def _qualifiers(axiom: ElementTree.Element) -> dict[str, str | list[str]]:
+    values = _grouped(list(_literals(axiom)))
+    return {key: texts[0] if len(texts) == 1 else texts for key, texts in values.items()}
 
 
 def _unqualified(entries: list[_Entry], field: list[_Entry]) -> _Entry:

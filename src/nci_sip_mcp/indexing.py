@@ -141,17 +141,28 @@ def archive_build(
     with archive:
         declared = release_archive.header(archive)
         if declared.version != release:
-            served = release_value(declared.version)
+            candidate = release_value(declared.version)
+            served = (
+                candidate
+                if candidate is not None and context.evs.http._redact(candidate) == candidate
+                else None
+            )
             details = (
                 {"requested": release, "served": [served], "source": "evs"}
                 if served is not None
                 else {"requested": release, "withheld": ["served"], "source": "evs"}
             )
+            message = (
+                f"The archive requested as NCIt release {release} declares release {served}, "
+                "which does not match. Nothing was imported and the working index is unchanged."
+                if served is not None
+                else f"The archive requested as NCIt release {release} declares a release value "
+                "that cannot be reported safely. Nothing was imported and the working index is "
+                "unchanged."
+            )
             raise PlatformError(
                 "release_mismatch",
-                f"The archive requested as NCIt release {release} declares release "
-                f"{declared.version}, which does not match. Nothing was imported and the working "
-                "index is unchanged.",
+                message,
                 **details,
             )
         identity = SourceRelease("ncit", release, declared.date)
