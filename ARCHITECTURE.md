@@ -534,7 +534,8 @@ Serving uses `Context.index: IndexPort`; CLI operators open the package directly
 2. The handler validates and deduplicates the codes, refuses while the store holds a running or
    finished production build (checked again before the sample is written), resolves the single latest
    NCIt release of the configured channel, then retrieves the concepts from EVS in bounded
-   batches, each request pinned to that release. If EVS does not return every
+   batches, each request pinned to that release. The handler records one retrieval time
+   as each batch arrives, before requesting the next. If EVS does not return every
    code, nothing is indexed.
 3. The NCIt source adapter turns each EVS concept into a package record: its texts, its status,
    and a payload with the unchanged EVS response and the time it was read. It refuses a payload of
@@ -553,7 +554,9 @@ Serving uses `Context.index: IndexPort`; CLI operators open the package directly
    single NCIt ontology header and version, matching class and NHC0 identifiers, and no separate
    description for a class. It preserves all valid XSD boolean forms for `owl:deprecated`.
    The archive, member and SHA-256 go into the `index-build` result and every concept's provenance
-   and payload.
+   and payload. The
+   shared HTTP client reports local scratch-file exhaustion as an actionable storage error
+   before opening the index store.
 6. When the active build changes, `index-activate` changes the manifest in one transaction and marks every completed
    build except it and its predecessor `superseded`, which hides them from every read at once.
    The superseded builds
@@ -939,7 +942,8 @@ verifies that concept, not the link to it.
 
 ### Public concept batches
 
-`get_concepts` makes one nonempty batch request, deduplicating codes on the wire and
+`get_concepts` rejects embedded commas before release selection because EVS splits the
+decoded list on commas. It makes one nonempty batch request, deduplicating codes on the wire and
 reconciling the unordered reply by code. Both output lists retain input order and duplicate
 occurrences. Unsolicited or duplicate upstream identities fail closed. Empty input makes no
 request; response-size failure returns `bound_exceeded` with `NCI_SIP_EVS_MAX_RESPONSE_BYTES`, never a partial batch.

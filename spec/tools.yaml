@@ -76,7 +76,7 @@ get_concepts:
   returns: "{ concepts[], missing[] }"
   items: ["concepts[]"]
   values: {include: [synonyms, definitions, properties, semanticType]}
-  summary: Many concepts in one platform call, with the detail selected.
+  summary: Many concepts in one platform call, with the detail selected. A code containing a comma is invalid in a batch; use get_concept for that code.
 search_concepts:
   title: Terminology search
   group: evs

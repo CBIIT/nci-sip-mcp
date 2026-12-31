@@ -970,10 +970,13 @@ def _lifecycle_record(
 def _start_record(state: InstallationState, actions: LocalActions) -> dict[str, object]:
     _require_startable(state, actions)
     if state.transport == "stdio":
+        # The MCP client may launch from a different working directory.
+        environment = actions.environment()
+        environment["NCI_SIP_DATA_DIR"] = str(Path(environment["NCI_SIP_DATA_DIR"]).absolute())
         return {
-            "command": str(actions.python.with_name("nci-sip-mcp")),
+            "command": str(actions.python.with_name("nci-sip-mcp").absolute()),
             "args": ["serve"],
-            "env": actions.environment(),
+            "env": environment,
         }
     return _start_http(actions)
 
