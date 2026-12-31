@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import errno
 import logging
 from collections.abc import Iterable, Mapping
+from contextlib import ExitStack
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
@@ -150,18 +152,29 @@ def full_build(context: Context, release: ReleaseContext) -> tuple[Manifest, int
         null_lists += found
         return page
 
-    try:
-        with reconcile_pages(
-            identity, read_page, progress=partial(_progress, release.version)
-        ) as records:
-            built = open_index(context).build(records, [identity], PROFILE, kind="production")
-            return built, null_lists
-    except DuplicateKeyError:
-        raise EVSResponseError(
-            "EVS index pages contain a duplicate code and omit content; retry the build"
-        ) from None
-    except IngestError as error:
-        raise EVSResponseError(f"EVS {error}") from None
+    # Reconciliation writes the download before yielding. Do not attribute a later
+    # failure in the index store or embedding provider to temporary storage.
+    with ExitStack() as stack:
+        try:
+            records = stack.enter_context(
+                reconcile_pages(identity, read_page, progress=partial(_progress, release.version))
+            )
+        except DuplicateKeyError:
+            raise EVSResponseError(
+                "EVS index pages contain a duplicate code and omit content; retry the build"
+            ) from None
+        except IngestError as error:
+            raise EVSResponseError(f"EVS {error}") from None
+        except OSError as error:
+            if error.errno != errno.ENOSPC:
+                raise
+            raise PlatformError(
+                "internal_error",
+                f"{IndexStorageError.public_message} Free space in the temporary directory "
+                "or set TMPDIR to a directory with enough space, then rerun index-build.",
+            ) from None
+        built = open_index(context).build(records, [identity], PROFILE, kind="production")
+        return built, null_lists
 
 
 def _listed_builds(index: SemanticIndex) -> tuple[BuildStatus, ...]:

@@ -11,6 +11,9 @@ directory so the client can launch the server from another directory.
 When `index-sample` reads several EVS batches, each concept now retains the retrieval
 time of its own batch instead of the time the download finished.
 
+If the temporary volume fills during an `index-build` download, the CLI returns a
+storage error with instructions to free space or change `TMPDIR`.
+
 ## Upgrade
 
 Use `get_concept` for a single code containing a comma.

@@ -184,7 +184,9 @@ path. Developer samples need their own separate directory. Full-build candidates
 snapshot coexist in **one index database**, distinguished by build IDs, so atomic activation and
 rollback use that same directory. Reuse it for subsequent candidates; do not create a fresh
 directory for each build. Obtain model assets and authorize EVS access before this operator task. It can be expensive and requires disk space for
-the database, download spool and retained builds. Installing the optional embeddings group and
+the database, download spool and retained builds. If the download runs out of temporary
+space, free space in the system temporary directory or set `TMPDIR` to a writable directory
+with enough space before rerunning `index-build`. Installing the optional embeddings group and
 constructing its provider may download model assets; opening the index database itself does not.
 
 ```bash

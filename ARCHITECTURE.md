@@ -538,7 +538,9 @@ Serving uses `Context.index: IndexPort`; CLI operators open the package directly
    the new snapshot. `index-build` instead reads unfiltered pinned search pages of 1000,
    verifies each release, and passes identified pages to package reconciliation. The package
    reconciles totals, keys and continuations before building an inactive snapshot. Temporary
-   spooling bounds download memory. Progress is structured JSON on stderr every
+   spooling bounds download memory. If the spool runs out of space during reconciliation,
+   `index-build` returns `internal_error` with temporary storage guidance before opening
+   the index store. Progress is structured JSON on stderr every
    ten pages and at completion. HTTP retries remain in the shared client.
 6. When the active build changes, `index-activate` changes the manifest in one transaction and marks every completed
    build except it and its predecessor `superseded`, which hides them from every read at once.

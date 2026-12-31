@@ -1265,6 +1265,8 @@ exception `errorType` and correlation identifier on stderr. That typed file cont
 exception prose: SQLite messages are not logged, and configured credentials in the path are
 redacted. The MCP/CLI error record contains neither the database path nor SQLite text;
 CLI operators use the stderr diagnostic to locate the file, including startup failures.
+If `index-build` runs out of temporary space during download, free space in the temporary
+directory or set `TMPDIR` to a larger writable location before retrying.
 
 ## Errors
 
