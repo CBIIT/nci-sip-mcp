@@ -1103,6 +1103,22 @@ class ReleaseArchiveTest(MCPSessionTestCase):
                 self.assertIs(concept["raw"]["deprecated"], expected)
                 self.assertNotIn("statuses", concept["raw"])
 
+    def test_invalid_xsd_boolean_deprecation_refuses_the_archive(self):
+        """Given an invalid xsd:boolean, when built, then refuse without creating a build."""
+        original = (
+            b"<rdfs:label>Retired Concept 2003</rdfs:label>\n"
+            b'        <owl:deprecated rdf:datatype="http://www.w3.org/2001/XMLSchema#boolean">'
+            b"true</owl:deprecated>"
+        )
+        self.assertEqual(self.owl.count(original), 1)
+        invalid = original.replace(b">true</owl:deprecated>", b">yes</owl:deprecated>", 1)
+        owl = self.owl.replace(original, invalid, 1)
+        self.mirror.replies[archive_path(RELEASE)] = Reply(body=zip_owl(owl), headers=ZIP)
+
+        error = self.refused()
+
+        self.assertEqual(error["code"], "upstream_unavailable", error)
+
     def test_mcp_retired_search_includes_a_concept_with_retirement_not_first(self):
         self.succeeded("index-activate", self.built()["buildId"])
         statuses = ["Header_Concept", "Obsolete_Concept", "Retired_Concept"]
