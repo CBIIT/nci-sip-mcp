@@ -641,7 +641,14 @@ SPECS = (
         command="evaluate",
         audit={"build_id": "plain"},
     ),
-    ToolSpec(handlers.index_build, "evs", dict[str, Any], command="index-build", deadline=False),
+    ToolSpec(
+        handlers.index_build,
+        "evs",
+        dict[str, Any],
+        command="index-build",
+        deadline=False,
+        audit={"release": "plain", "sha256": "plain"},
+    ),
     ToolSpec(handlers.index_builds, "evs", dict[str, Any], command="index-builds", deadline=False),
     ToolSpec(
         handlers.index_rebuild,

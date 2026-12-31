@@ -38,7 +38,6 @@ from .evs import (
 )
 from .http_client import UpstreamError, UpstreamUnavailableError
 from .index_adapter import index_release_error, manifest_record, results_truncation
-from .indexing import full_build
 from .invocation import error_record
 from .models import (
     attribution_of,
@@ -63,6 +62,8 @@ from .traversal import (
     traverse_ncit,
 )
 from .validation import (
+    NCIT_RELEASE_FORM,
+    SHA256_FORM,
     ConceptInclude,
     Direction,
     EdgeType,
@@ -70,6 +71,7 @@ from .validation import (
     SearchMode,
     bounded,
     validate_channel,
+    validate_identifier,
     validate_kind_budget,
     validate_ncit_code,
     validate_ncit_codes,
@@ -428,16 +430,33 @@ def index_codes(context: Context, codes: list[str]) -> dict[str, Any]:
     return manifest.to_result()
 
 
-def index_build(context: Context) -> dict[str, Any]:
-    """Build and evaluate all NCIt from the configured channel without activation.
+def index_build(
+    context: Context, release: str | None = None, sha256: str | None = None
+) -> dict[str, Any]:
+    """Build and evaluate all NCIt from the stated OWL archive of `release`, without activation.
 
-    `nullLists` counts the synonym, definition and property lists EVS sent as null; they are
-    stored as empty. A failed evaluation returns no report, so the number is also logged.
+    `release` names the NCIt release, such as 26.12d; it is required. The archive is read from
+    `archive/<release>_Release/Thesaurus.OWL.zip` under `NCI_SIP_EVS_FTP_URL`, never from the
+    alias of the latest release, and no EVS REST request is made. A reply that is not a complete
+    ZIP, or a file that declares another release, is refused. `sha256`, when given, must equal the
+    archive's SHA-256 in lowercase hexadecimal; the digest is always recorded in the result and in
+    the provenance of each concept, beside the archive and member.
+    Because the controlled transport does not support streaming archive bodies, the build is
+    refused before a network request whenever a caller request policy is active.
+    `deprecatedWithoutRetiredStatus` counts the concepts
+    the file marks deprecated that stay active, having no Retired_Concept status.
     """
-    built, null_lists = full_build(context, _release(context))
-    if null_lists:
-        emit(logger, logging.WARNING, "index_null_lists", lists=null_lists)
-    return indexing.build_result(context, built) | {"nullLists": null_lists}
+    if release is None:
+        raise InputValidationError("index-build needs --release, such as 26.12d", "release")
+    validate_identifier(release, NCIT_RELEASE_FORM, "release")
+    if sha256 is not None:
+        validate_identifier(sha256, SHA256_FORM, "sha256")
+    built, origin, deprecated = indexing.archive_build(context, release, sha256)
+    result = indexing.build_result(context, built)
+    manifest = result["manifest"]
+    if isinstance(manifest, dict):
+        manifest["provenance"] |= origin.to_dict()
+    return result | {"deprecatedWithoutRetiredStatus": deprecated}
 
 
 def index_builds(context: Context) -> dict[str, Any]:
@@ -493,6 +512,9 @@ def search(
     concepts that share a term with it.
 
     Each hit's concept shows `active` and `status` when supplied by EVS.
+    A concept of an index built from a release archive shows `status` for one status value;
+    with two or more it has no `status`, and `statuses` lists them all in file order.
+    `active` is false exactly when one of them is Retired_Concept.
     Each hit's concept carries a `provenance` record: `source` is
     `evs_index`, `servedBy` is `index` and `retrievedAt` is when the concept
     was indexed; it has no `sourceUri` or `upstream`, which only an upstream read
@@ -539,7 +561,8 @@ def lookup(
     otherwise the call fails with
     `upstream_unavailable`.
 
-    Both live and cached concepts show `active` and `status` when supplied by EVS.
+    Both live and cached concepts show `active` and `status` when supplied by EVS; a cached
+    concept from a release archive with two or more status values has `statuses` instead.
     When the local index holds a different release than the current
     one, the call fails with `release_mismatch` for every code, so that
     results from two releases are never mixed. `live_only=true` skips both

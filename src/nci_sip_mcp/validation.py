@@ -193,6 +193,9 @@ NCIT_CODE_FORM = "^C[1-9][0-9]*$"
 # EVS subset selection accepts one NCIt code or its documented single-star selector.
 NCIT_SUBSET_FORM = r"^(?:C[1-9][0-9]*|\*)$"
 REGISTRY_ID_FORM = "^[1-9][0-9]*$"
+# An NCIt release name as the EVS file server's archive folders use it, such as 26.12d.
+NCIT_RELEASE_FORM = "^[0-9]{2}[.][0-9]{2}[a-z]$"
+SHA256_FORM = "^[0-9a-f]{64}$"
 ITEM_VERSION_FORM = "^[0-9]+([.][0-9]+)?$"
 NCIT_CODE_RE = re.compile(NCIT_CODE_FORM)
 SEARCH_MODES = frozenset(get_args(SearchMode))

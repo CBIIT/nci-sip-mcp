@@ -3,10 +3,11 @@
 import io
 import socket
 import sys
+from http import HTTPStatus
 from http.client import HTTPConnection, HTTPException, HTTPResponse, HTTPSConnection
 from typing import TYPE_CHECKING, Any
 
-from .bounds import check_deadline
+from .bounds import check_deadline, current_deadline
 
 if TYPE_CHECKING:
     from _typeshed import WriteableBuffer
@@ -14,6 +15,47 @@ if TYPE_CHECKING:
 
 class UnrepresentableContentLength(HTTPException):
     """The HTTP parser cannot represent the declared decimal length."""
+
+
+def read_progress(response: Any, limit: int) -> bytes:
+    """Check after each progress read; a stalled read can overrun by its open-time timeout.
+
+    That timeout is at most NCI_SIP_TIMEOUT_SECONDS (the match setting for matching).
+    Connection-level refresh is deferred pending evidence of live mid-body stalls.
+    """
+    if current_deadline() is None:
+        return response.read(limit)
+    chunks: list[bytes] = []
+    remaining = limit
+    while remaining:
+        chunk = response.read1(min(65536, remaining))
+        check_deadline()
+        if not chunk:
+            break
+        chunks.append(chunk)
+        remaining -= len(chunk)
+    return b"".join(chunks)
+
+
+def content_length(response: Any) -> int:
+    """The Content-Length of a response, or 0 when none applies."""
+
+    # http.client ignores Content-Length for a chunked body, and so does this.
+    encoding = response.headers.get("Transfer-Encoding")
+    if encoding is not None and encoding.lower() == "chunked":
+        return 0
+    try:
+        return int(response.headers.get("Content-Length") or 0)
+    except ValueError:
+        return 0
+
+
+def status_reason(status: int) -> str:
+    """Use the standard reason, never the platform-controlled status line."""
+    try:
+        return HTTPStatus(status).phrase
+    except ValueError:
+        return ""
 
 
 class _DeadlineSocket(io.RawIOBase):

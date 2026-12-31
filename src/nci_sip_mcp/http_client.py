@@ -18,6 +18,8 @@ unaccounted redirect hops or reuse an earlier hop's timeout.
 
 from __future__ import annotations
 
+import errno
+import hashlib
 import json
 import logging
 import math
@@ -36,7 +38,7 @@ from functools import partial
 from http import HTTPStatus
 from http.client import HTTPException, HTTPResponse, IncompleteRead
 from ipaddress import IPv6Address
-from typing import TYPE_CHECKING, Any, override
+from typing import TYPE_CHECKING, Any, BinaryIO, NoReturn, override
 from urllib.error import HTTPError, URLError
 from urllib.parse import SplitResult, unquote, urlencode, urljoin, urlsplit
 from urllib.request import (
@@ -62,10 +64,16 @@ from .bounds import (
     current_budget,
     current_deadline,
 )
-from .errors import PlatformError, current_correlation_id, with_next_step
+from .errors import PlatformError, current_correlation_id, index_storage_error, with_next_step
 from .errors import RequestPolicyError as RequestPolicyError  # noqa: PLC0414 - public export.
 from .errors import UpstreamError as UpstreamError  # noqa: PLC0414 - public export.
-from .http_response import FramedHTTPConnection, FramedHTTPSConnection
+from .http_response import (
+    FramedHTTPConnection,
+    FramedHTTPSConnection,
+    content_length,
+    read_progress,
+    status_reason,
+)
 from .request_policy import (
     ControlledRequest,
     Exchange,
@@ -348,7 +356,7 @@ def _error_detail(exc: HTTPError) -> str:
     """Read body text for internal classification only."""
 
     try:
-        payload = _read_progress(exc, 4096)
+        payload = read_progress(exc, 4096)
     except OSError, HTTPException:
         check_deadline()
         return ""
@@ -367,32 +375,41 @@ def _error_payload(payload: bytes) -> str:
     return str(body.get("message") or "") if isinstance(body, dict) else ""
 
 
-def _read_progress(response: Any, limit: int) -> bytes:
-    """Check after each progress read; a stalled read can overrun by its open-time timeout.
-
-    That timeout is at most NCI_SIP_TIMEOUT_SECONDS (the match setting for matching).
-    Connection-level refresh is deferred pending evidence of live mid-body stalls.
-    """
-    if current_deadline() is None:
-        return response.read(limit)
-    chunks: list[bytes] = []
-    remaining = limit
-    while remaining:
-        chunk = response.read1(min(65536, remaining))
-        check_deadline()
-        if not chunk:
-            break
-        chunks.append(chunk)
-        remaining -= len(chunk)
-    return b"".join(chunks)
+def _record_local_sink_error(error: OSError, attempt: _Attempt) -> NoReturn:
+    attempt.failure = "local_io"
+    attempt.error_type = type(error).__name__
+    if error.errno == errno.ENOSPC:
+        raise index_storage_error() from None
+    raise error
 
 
-def _status_reason(status: int) -> str:
-    """Use the standard reason, never the platform-controlled status line."""
+def _copy_bounded(
+    response: Any, sink: BinaryIO, limit: int, label: str, bound: str, attempt: _Attempt
+) -> tuple[str, int]:
+    """Write the body to `sink`, refusing it past `limit` bytes; return its digest and size."""
+    digest = hashlib.sha256()
+    written = 0
+    while chunk := response.read1(65536):
+        written += len(chunk)
+        if written > limit:
+            # One chunk past the limit is read, so `reached` is a lower bound.
+            attempt.failure = "too_large"
+            raise UpstreamTooLargeError(
+                f"{label} exceeded {limit} bytes ({bound})",
+                bound=bound,
+                limit=limit,
+                reached=written,
+            )
+        digest.update(chunk)
+        try:
+            sink.write(chunk)
+        except OSError as exc:
+            _record_local_sink_error(exc, attempt)
     try:
-        return HTTPStatus(status).phrase
-    except ValueError:
-        return ""
+        sink.flush()
+    except OSError as exc:
+        _record_local_sink_error(exc, attempt)
+    return digest.hexdigest(), written
 
 
 def _http_date(value: str) -> datetime | None:
@@ -472,19 +489,6 @@ def _transport_failure(exc: Exception) -> str:
     if _timed_out(exc):
         return "timeout"
     return "incomplete_body" if isinstance(exc, IncompleteRead) else "connection"
-
-
-def _declared_length(response: Any) -> int:
-    """The Content-Length of a response, or 0 when none applies."""
-
-    # http.client ignores Content-Length for a chunked body, and so does this.
-    encoding = response.headers.get("Transfer-Encoding")
-    if encoding is not None and encoding.lower() == "chunked":
-        return 0
-    try:
-        return int(response.headers.get("Content-Length") or 0)
-    except ValueError:
-        return 0
 
 
 class HttpClient:
@@ -598,11 +602,11 @@ class HttpClient:
             f"({self.size_bound})"
         )
         bound = {"bound": self.size_bound, "limit": self.max_response_bytes}
-        declared_length = _declared_length(response)
+        declared_length = content_length(response)
         if declared_length > self.max_response_bytes:
             attempt.failure = "too_large"
             raise UpstreamTooLargeError(too_large, **bound, reached=declared_length)
-        payload = _read_progress(response, self.max_response_bytes + 1)
+        payload = read_progress(response, self.max_response_bytes + 1)
         if len(payload) > self.max_response_bytes:
             # Only one byte past the limit is read, so `reached` is a lower bound.
             attempt.failure = "too_large"
@@ -704,7 +708,7 @@ class HttpClient:
         *,
         redirect: CheckedErrorDetails | None = None,
     ) -> Exception:
-        reason = " ".join(part for part in (f"HTTP {status}", _status_reason(status)) if part)
+        reason = " ".join(part for part in (f"HTTP {status}", status_reason(status)) if part)
         message = self._redact(f"{self.label} request failed for {path}: {reason}")
         if status == HTTPStatus.TOO_MANY_REQUESTS or status >= HTTPStatus.INTERNAL_SERVER_ERROR:
             return _Transient(
@@ -731,7 +735,7 @@ class HttpClient:
             raise _Transient(
                 self._redact(
                     f"{self.label} request failed for {path}: HTTP {status} "
-                    f"{_status_reason(status)} is not a complete answer"
+                    f"{status_reason(status)} is not a complete answer"
                 ),
                 status=status,
                 retry_after=retry_after,
@@ -1075,6 +1079,46 @@ class HttpClient:
         """Read an explicitly textual export listing with the same bounds and audit."""
         request = self._request(path, None, headers={"Accept": "text/html"})
         return self._run(request, path, json_response=False)
+
+    def download(self, path: str, sink: BinaryIO, limit: int) -> tuple[str, str]:
+        """Stream one bounded file once into a sink and return its content type and SHA-256."""
+        request = self._request(path, None, headers={"Accept": "application/zip"})
+        if self.request_policy is not None:
+            with self.request_policy.request(request):
+                raise RequestPolicyError("transport") from None
+        attempt = _Attempt(1)
+        started = time.monotonic()
+        try:
+            self._enter(attempt)
+            with _open(request, self.timeout_seconds) as response:
+                attempt.status = response.status
+                self._require_finished(
+                    response.status, response.headers.get("Retry-After"), path, attempt
+                )
+                digest, written = _copy_bounded(
+                    response, sink, limit, f"{self.label} file {path}", self.size_bound, attempt
+                )
+                declared_length = content_length(response)
+                if written < declared_length:
+                    raise IncompleteRead(b"", declared_length - written)
+                return response.headers.get_content_type(), digest
+        except _Transient as failure:
+            raise self._unavailable(failure, 1, 0, failure.http_details(self._redact)) from failure
+        except (HTTPError, HTTPException, OSError) as exc:
+            if attempt.failure == "local_io":
+                raise
+            attempt.failure = _transport_failure(exc)
+            if isinstance(exc, HTTPError):
+                attempt.status = exc.code
+                exc.close()
+        finally:
+            self._record(request, attempt, time.monotonic() - started)
+        raise UpstreamUnavailableError(
+            self._redact(f"{self.label} file {path} could not be read in full"),
+            surface=self.surface,
+            status=attempt.status,
+            attempts=1,
+        )
 
     def post_form(
         self, path: str, fields: Mapping[str, str], *, accept: str, replay_safe: bool = False

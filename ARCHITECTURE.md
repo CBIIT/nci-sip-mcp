@@ -140,6 +140,7 @@ The registry derives adapter parameters from handler signatures; closed choices 
 | `installer_state.py` | Owns the versioned atomic installer state, POSIX exclusive lock, ordered reverification/resume and status projection. | Python standard library |
 | `config_snapshot.py` | Opt-in local startup evidence from the actual serving settings; explicit safe-field allowlist, target instance/revision and owned-file cleanup. No live-state or remote discovery claim. | `config.py`, `validation.py` |
 | `container_entry.py` | Starts the same server with externally supplied assets, verifies the index and loads the model offline; startup failures name the asset (`settings`, `index`, `model`, `identity`, `context` or `server`) and error class and, for a `PlatformError`, its code and parameter, without library messages. An error after a good start leaves with its traceback. It never builds or activates an index. | `context.py`, `index_adapter.py`, `index_errors.py`, `transport.py` |
+| `release_archive.py` | Downloads the stated OWL archive of one named NCIt release from the EVS file server (`archive/<release>_Release/Thesaurus.OWL.zip`, never the latest alias) into a scratch file, checks content type, optional SHA-256, member, size bounds and CRC, refuses a document type, and streams the file into records: the file's own statements, joined with their axiom qualifiers, and `active` false exactly when a status is `Retired_Concept`. | `http_client.py`, `errors.py` |
 | `transport.py` | Stateful or stateless HTTP over the shared adapter; SDK authentication and scope hooks, Host/Origin admission, body cap, local readiness and token-free auth diagnostics. In stateful mode it binds a session to its tenant and refuses a JSON-RPC id still in use in the session. Sessions belong to one process. | `server.py`, optional MCP/Starlette/Uvicorn |
 | `http_listener.py` | Validates the project-specific local HTTP descriptor handover against the configured TCP address and listening state; owns the child's copy and prevents inheritance by descendants. | `config.py`, stdlib sockets |
 | `traffic_identity.py` | Local `generate` and `show` commands for an installation identity; captures the raw configured value and installed-version snapshot once, then validates it when rendering the label. `user_agent` renders the server's `User-Agent` (A6.2b), which `Context` hands to every platform client; an unset id gives the product label alone, and `product_user_agent` renders that product-only form whatever is configured. It does not persist the generated value. | Python standard library, `errors.py` |
@@ -177,7 +178,7 @@ The registry derives adapter parameters from handler signatures; closed choices 
 | `index_port.py` | Defines `IndexPort`: active manifest, readiness verification, concept snapshot and paged search only. | MCP records, embedding provider |
 | `index_adapter.py` | Implements `LocalIndexAdapter`: validates search, converts package records to MCP records, lets one search at a time into the engine, within the call deadline, supplies the event-to-audit callback and opens the index for serving. Exceptions reach the shared invocation mapping. | `terminology_semantic_index`, models, validation, audit, `bounds.py` |
 | `index_errors.py` | Names the package's storage, selection and retrieval errors once for every module that catches or raises them; ingestion errors stay in `indexing.py`. | `terminology_semantic_index` |
-| `indexing.py` | Opens the package operator API through a small factory. Supplies pinned EVS pages to package reconciliation, projects NCIt build records, evaluates builds for the operator commands and logs aggregate progress. | EVS client, `terminology_semantic_index`, adapter conversion/event helpers |
+| `indexing.py` | Opens the package operator API through a small factory. Feeds the records of a release archive to an inactive package build, projects NCIt build records and evaluates builds for the operator commands. | `release_archive.py`, EVS client, `terminology_semantic_index`, adapter conversion/event helpers |
 | `traversal.py` | Resolves which edge types to follow and performs a breadth-first traversal of hierarchy, role, and association relations with deduplication and hard depth/node/edge limits, and gives each node and edge its traversal provenance and the walk its truncation record. | EVS client, shared models |
 | `models.py` | Owns serializable MCP concept, index, search-hit and traversal records, plus provenance and truncation. The index adapter converts package records into these views. | `errors.py`, validation |
 | `results.py` | Declares the serialized tool records as dependency-free TypedDicts, including optional wire keys and recursive truncation. Registry output declarations combine each success record with the shared error result; the MCP SDK generates their output schemas through a RootModel, preserving the top-level object. | `errors.py`, `validation.py` |
@@ -544,11 +545,12 @@ Serving uses `Context.index: IndexPort`; CLI operators open the package directly
    file beside the store distinguishes a running builder from an interrupted one, whose rows
    the next build removes.
 5. The developer sample command combines existing same-release concepts and activates
-   the new snapshot. `index-build` instead reads unfiltered pinned search pages of 1000,
-   verifies each release, and passes identified pages to package reconciliation. The package
-   reconciles totals, keys and continuations before building an inactive snapshot. Temporary
-   spooling bounds download memory. Progress is structured JSON on stderr every
-   ten pages and at completion. HTTP retries remain in the shared client.
+   the new snapshot. `index-build --release` instead downloads the stated OWL archive of that
+   release from the EVS file server in one attempt, into a scratch file, and makes no EVS REST
+   request. It verifies the archive and that the file declares the requested release, then
+   streams each class with its axioms into a file record of its own (`release_archive.py`)
+   and builds an inactive snapshot; a duplicate code discards the build. The archive, member and
+   SHA-256 go into the `index-build` result and every concept's provenance and payload.
 6. When the active build changes, `index-activate` changes the manifest in one transaction and marks every completed
    build except it and its predecessor `superseded`, which hides them from every read at once.
    The superseded builds
