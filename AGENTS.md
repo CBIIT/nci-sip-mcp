@@ -75,6 +75,7 @@ changing these paths. Keep these boundaries intact:
 - Use the shared deadline, HTTP client, input validation, audit/correlation scope and error
   serializer. A new bound needs a named constant with reason, evidence and remeasurement
   guidance, a spec `why`, an `inputSchema` entry and a QUICKSTART limits row.
+  A limit that administrators can set keeps its named constant as the default, and QUICKSTART names the setting and its allowed range. It needs an `inputSchema` entry only if it bounds tool input.
 - Raise a specific mapped exception or `PlatformError`; unexpected exceptions propagate.
   Do not add broad catches, turn an error into empty data, or turn an empty result into an
   error. Preserve the exact Form-by-ID absence exception; no message matching or second request.

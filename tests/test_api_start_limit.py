@@ -20,7 +20,7 @@ from api_limits import (
 )
 
 from fakes import captured, records
-from nci_sip_mcp.api_starts import ApiStarts
+from nci_sip_mcp.api_starts import ApiLimits, ApiStarts
 from nci_sip_mcp.bounds import Budget, budgeted, deadline_scope
 from nci_sip_mcp.cadsr import CaDSRClient
 from nci_sip_mcp.context import Context
@@ -29,6 +29,8 @@ from nci_sip_mcp.http_client import UpstreamError
 from nci_sip_mcp.invocation import call
 from nci_sip_mcp.registry import invoke
 from nci_sip_mcp.request_policy import Exchange, using_request_policy
+from nci_sip_mcp.server import create_mcp
+from nci_sip_mcp.ssis import SSISClient
 from nci_sip_mcp.transport import create_http_app
 
 # One start each: a tool of each API.
@@ -318,6 +320,62 @@ class StartLimitSettingsTest(LimitedApiTestCase):
         for case, (variable, context) in served.items():
             with self.subTest(case), self.assertRaisesRegex(ValueError, rf"\b{variable}\b"):
                 create_http_app(settings, context=context)
+
+    def test_governed_http_names_the_limit_a_supplied_context_does_not_use(self):
+        context = Context(self.configured(PILOT_RATES))
+        for variable in (
+            "NCI_SIP_API_MAX_CONCURRENT_CALLS",
+            "NCI_SIP_API_MIN_PAUSE_SECONDS",
+            "NCI_SIP_API_MAX_PAUSE_SECONDS",
+        ):
+            settings = self.configured(PILOT_RATES, **GOVERNED, **{variable: "5"})
+            with self.subTest(variable), self.assertRaisesRegex(ValueError, rf"\b{variable}\b"):
+                create_http_app(settings, context=context)
+
+    def test_default_built_clients_start_without_limit_settings(self):
+        self.context = Context(
+            self.settings,
+            evs=EVSClient(self.settings.evs_base_url, user_agent="test"),
+            cadsr=CaDSRClient(self.settings, user_agent="test"),
+            ssis=SSISClient(self.settings, user_agent="test"),
+        )
+        self.assertTrue(self.session(lambda client: client.list_tools()).tools)
+        # Replacing EVS leaves FHIR on a separate allowance with the same default limits.
+        self.context.evs = EVSClient(self.settings.evs_base_url, user_agent="test")
+        self.assertTrue(self.session(lambda client: client.list_tools()).tools)
+
+    def test_supplied_clients_must_observe_default_limits_even_without_start_rates(self):
+        evs = EVSClient(
+            self.settings.evs_base_url,
+            starts=ApiStarts(None, ApiLimits(max_calls=12, min_pause=1)),
+            user_agent="test",
+        )
+        cadsr = CaDSRClient(self.configured(NCI_SIP_API_MIN_PAUSE_SECONDS="1"), user_agent="test")
+        ssis = SSISClient(self.configured(NCI_SIP_API_MAX_PAUSE_SECONDS="300"), user_agent="test")
+        for variable, supplied in (
+            ("NCI_SIP_API_MAX_CONCURRENT_CALLS", {"evs": evs}),
+            ("NCI_SIP_API_MIN_PAUSE_SECONDS", {"cadsr": cadsr}),
+            ("NCI_SIP_API_MAX_PAUSE_SECONDS", {"ssis": ssis}),
+        ):
+            with self.subTest(variable), self.assertRaisesRegex(ValueError, rf"\b{variable}\b"):
+                Context(self.settings, **supplied)
+
+    def test_trusted_local_adapters_refuse_a_context_with_different_api_limits(self):
+        for transport, start in (("stdio", create_mcp), ("streamable-http", create_http_app)):
+            settings = self.configured(
+                NCI_SIP_TRANSPORT=transport, NCI_SIP_API_MAX_CONCURRENT_CALLS="2"
+            )
+            with (
+                self.subTest(transport),
+                self.assertRaisesRegex(ValueError, r"\bNCI_SIP_API_MAX_CONCURRENT_CALLS\b"),
+            ):
+                start(settings, context=self.context)
+
+    def test_a_replaced_export_client_must_still_use_the_default_pause_limit(self):
+        other = CaDSRClient(self.configured(NCI_SIP_API_MAX_PAUSE_SECONDS="300"), user_agent="test")
+        self.context.cadsr.export_http = other.export_http
+        with self.assertRaisesRegex(ValueError, r"\bNCI_SIP_API_MAX_PAUSE_SECONDS\b"):
+            create_mcp(self.settings, context=self.context)
 
     def test_a_supplied_client_cannot_bypass_a_configured_rate(self):
         settings = self.configured({"evs": 4})
