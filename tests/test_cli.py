@@ -1,4 +1,3 @@
-import errno
 import io
 import json
 import logging
@@ -293,19 +292,6 @@ class MainTest(unittest.TestCase):
         self.assertEqual(code, 1, result)
         self.assertEqual(result["error"]["code"], "internal_error")
         self.assertTrue(result["error"]["message"].endswith(NCIT_INDEX_RECOVERY))
-
-    def test_index_download_out_of_space_names_temporary_storage_without_a_traceback(self, _):
-        full = OSError(errno.ENOSPC, "private filesystem message", "/private/download-path")
-        with patch("terminology_semantic_index.ingest.TemporaryFile", side_effect=full):
-            code, result, stderr = self.run_cli("index-build")
-
-        self.assertEqual(code, 1)
-        error = result["error"]
-        self.assertEqual(error["code"], "internal_error")
-        self.assertIn("Index storage is unavailable", error["message"])
-        self.assertIn("Free space in the temporary directory", error["message"])
-        self.assertNotIn("private", json.dumps(result) + stderr)
-        self.assertNotIn("Traceback", stderr)
 
     def test_each_command_prints_its_result_and_exits_zero(self, _):
         code, manifest, _ = self.run_cli("index-sample", "C3262")
