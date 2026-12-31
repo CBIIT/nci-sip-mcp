@@ -135,6 +135,15 @@ class BatchContentTest(ServerFixture):
                 self.assertEqual(result["error"]["code"], "invalid_request")
         self.assertEqual(self.evs.calls, [])
 
+    def test_mcp_refuses_a_batch_separator_inside_a_code_before_contacting_evs(self):
+        failed, result = self.call(
+            "get_concepts", terminology="other", release="old", codes=["A", "B,C"]
+        )
+        self.assertTrue(failed, result)
+        self.assertEqual(result["error"]["code"], "invalid_request")
+        self.assertEqual(result["error"]["details"]["parameter"], "codes")
+        self.assertEqual(self.evs.calls, [])
+
     def test_count_bound_accepts_exact_maximum_and_counts_duplicates_before_deduplication(self):
         self.assertEqual(HARD_MAX_BATCH_CODES, 650)
         result = self.batch(["C1"] * HARD_MAX_BATCH_CODES)

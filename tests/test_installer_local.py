@@ -10,7 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import chdir, redirect_stderr, redirect_stdout
 from pathlib import Path
 from typing import Any, cast
 from unittest.mock import MagicMock, call, patch
@@ -714,6 +714,28 @@ class LocalInstallerTest(unittest.TestCase):
                     "NCI_SIP_TRANSPORT": "stdio",
                 },
             },
+        )
+
+    def test_stdio_start_with_a_relative_directory_prints_paths_for_any_working_directory(self):
+        self.write_distribution()
+        self.write_completed_state()
+        relative = Path(self.data_dir.name)
+        with chdir(self.data_dir.parent), patch.object(installer, "_verify_stdio"):
+            installer.LocalActions(relative, transport="stdio", profile="unified").apply(
+                "configure"
+            )
+            code, output, error = self.run_main(
+                "start", "--target", "local", "--data-dir", str(relative)
+            )
+
+        self.assertEqual((code, error), (0, ""))
+        launch = json.loads(output)
+        self.assertEqual(
+            (launch["command"], launch["env"]["NCI_SIP_DATA_DIR"]),
+            (
+                str(self.data_dir.resolve() / "venv/bin/nci-sip-mcp"),
+                str(self.data_dir.resolve() / "server-data"),
+            ),
         )
 
     def test_start_refuses_an_incomplete_installation(self):

@@ -8,7 +8,7 @@ from itertools import batched
 from typing import Annotated, Any, get_args
 
 from . import cursor as cursors
-from . import indexing
+from . import evs, indexing
 from .audit import emit
 from .bounds import (
     DEFAULT_MAX_DEPTH,
@@ -391,13 +391,15 @@ def _release_provenance(context: Context, selected: Mapping[str, Any]) -> dict[s
 
 def _fetch_for_index(
     context: Context, codes: list[str], release: ReleaseContext
-) -> dict[str, dict[str, Any]]:
-    """Fetch the payloads pinned to the release by code; EVS omits the codes it does not know."""
+) -> dict[str, tuple[dict[str, Any], str]]:
+    """Keep each payload with its batch's arrival time until all codes are accounted for."""
 
-    found: dict[str, dict[str, Any]] = {}
+    found: dict[str, tuple[dict[str, Any], str]] = {}
     for batch in batched(codes, context.settings.index_batch_size, strict=False):
         rows = context.evs.get_concepts_by_codes(batch, release=release)
-        found |= concepts_by_code(rows, batch)
+        retrieved_at = evs.utc_now_iso()
+        for code, raw in concepts_by_code(rows, batch).items():
+            found[code] = raw, retrieved_at
     return found
 
 
@@ -516,9 +518,10 @@ def search(
     with two or more it has no `status`, and `statuses` lists them all in file order.
     `active` is false exactly when one of them is Retired_Concept.
     Each hit's concept carries a `provenance` record: `source` is
-    `evs_index`, `servedBy` is `index` and `retrievedAt` is when the concept
-    was indexed; it has no `sourceUri` or `upstream`, which only an upstream read
-    carries. A search with no hit carries the `provenance` itself.
+    `evs_index`, `servedBy` is `index` and `retrievedAt` is the time recorded
+    for that item; sample records keep their EVS batch arrival time. It has no
+    `sourceUri` or `upstream`, which only an upstream read carries. A search
+    with no hit carries the `provenance` itself.
     `truncation` is `{occurred: false}` unless `limit` left scored concepts
     out; it then names the `results` bound and how many were `omitted`,
     `exact` where that is a count and not a lower bound."""
