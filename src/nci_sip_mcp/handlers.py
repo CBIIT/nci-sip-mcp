@@ -518,9 +518,10 @@ def search(
     with two or more it has no `status`, and `statuses` lists them all in file order.
     `active` is false exactly when one of them is Retired_Concept.
     Each hit's concept carries a `provenance` record: `source` is
-    `evs_index`, `servedBy` is `index` and `retrievedAt` is when the concept
-    was indexed; it has no `sourceUri` or `upstream`, which only an upstream read
-    carries. A search with no hit carries the `provenance` itself.
+    `evs_index`, `servedBy` is `index` and `retrievedAt` is the time recorded
+    for that item; sample records keep their EVS batch arrival time. It has no
+    `sourceUri` or `upstream`, which only an upstream read carries. A search
+    with no hit carries the `provenance` itself.
     `truncation` is `{occurred: false}` unless `limit` left scored concepts
     out; it then names the `results` bound and how many were `omitted`,
     `exact` where that is a count and not a lower bound."""
