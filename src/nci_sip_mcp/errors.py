@@ -56,6 +56,14 @@ class PlatformError(Exception):
         self.details = details
 
 
+def index_storage_error() -> PlatformError:
+    return PlatformError(
+        "internal_error",
+        "Index storage is unavailable. Free space in the temporary directory or set TMPDIR to a "
+        "directory with enough space, then rerun index-build.",
+    )
+
+
 # A refusal repeats a name the caller chose, to show which one is meant. A request can carry a name
 # of megabytes; 256 characters, the bound of an identifier, are far above every declared argument
 # path. Recheck those paths before lowering this.

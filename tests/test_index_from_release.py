@@ -89,6 +89,22 @@ def unsupported_compression(archive):
     return bytes(data)
 
 
+def unsupported_zip_version(archive):
+    data = bytearray(archive)
+    local = data.index(b"PK\x03\x04")
+    central = data.index(b"PK\x01\x02")
+    data[local + 4 : local + 6] = (99).to_bytes(2, "little")
+    data[central + 6 : central + 8] = (99).to_bytes(2, "little")
+    return bytes(data)
+
+
+def invalid_directory_offset(archive):
+    data = bytearray(archive)
+    eocd = data.rindex(b"PK\x05\x06")
+    data[eocd + 16 : eocd + 20] = (0xFFFFFFFF).to_bytes(4, "little")
+    return bytes(data)
+
+
 def misordered(owl):
     """The first axiom of C104597 moved after the last class, away from its own class."""
     start = owl.index(b"    <owl:Axiom>")
@@ -267,6 +283,30 @@ class ReleaseArchiveTest(MCPSessionTestCase):
         self.assertEqual(status, 1, (body, stderr))
         self.assertEqual(body["error"]["code"], "internal_error", body)
         self.assertIn("did not pass its evaluation", body["error"]["message"])
+        builds = self.builds()
+        candidate_ids = set(builds) - {self.working}
+        (candidate,) = candidate_ids
+        self.assertIn(candidate, body["error"]["message"])
+        self.assertFalse(builds[candidate])
+
+        activation_status, activation, activation_stderr = self.cli("index-activate", candidate)
+
+        self.assertEqual(activation_status, 1, (activation, activation_stderr))
+        self.assertEqual(activation["error"]["code"], "internal_error", activation)
+        self.assertIn("not passed an evaluation", activation["error"]["message"])
+        self.assertEqual(self.builds(), {self.working: True, candidate: False})
+
+    def test_archive_build_with_unmeasured_release_set_stays_inactive(self):
+        """Given an evaluation set for another release, then it is not measured for the build."""
+        with patch(
+            "nci_sip_mcp.indexing.production_set",
+            return_value=judged(CALIBRATION_CODE, CALIBRATION_NAME, release="26.11e"),
+        ):
+            status, body, stderr = self.build()
+
+        self.assertEqual(status, 1, (body, stderr))
+        self.assertEqual(body["error"]["code"], "internal_error", body)
+        self.assertIn("not measured", body["error"]["message"].lower())
         builds = self.builds()
         candidate_ids = set(builds) - {self.working}
         (candidate,) = candidate_ids
@@ -482,6 +522,19 @@ class ReleaseArchiveTest(MCPSessionTestCase):
                 self.assertEqual(status, 0, (body, stderr))
                 self.assertEqual(body["manifest"]["version"], RELEASE)
 
+    def test_unsupported_zip_version_and_directory_size_are_structured_refusals(self):
+        """Given malformed ZIP metadata, when imported, then refusal is structured."""
+        for label, archive in (
+            ("unsupported version", unsupported_zip_version(self.archive)),
+            ("invalid directory offset", invalid_directory_offset(self.archive)),
+        ):
+            with self.subTest(label=label):
+                self.mirror.replies[archive_path(RELEASE)] = Reply(body=archive, headers=ZIP)
+
+                error = self.refused()
+
+                self.assertEqual(error["code"], "upstream_unavailable", error)
+
     def test_property_axioms_join_declared_properties_and_preserve_qualifier_values(self):
         """Given property axioms, when read, then they join entries with lossless qualifiers."""
         owl = self.owl
@@ -591,20 +644,22 @@ class ReleaseArchiveTest(MCPSessionTestCase):
         self.assertIn("date", error["message"].lower())
 
     def test_unknown_xml_encoding_is_a_structured_refusal(self):
-        """Given an unknown XML encoding, when imported, then failure is returned as JSON."""
-        unknown_encoding = self.owl.replace(
-            b'<?xml version="1.0"?>',
-            b'<?xml version="1.0" encoding="no-such-xml-encoding"?>',
-            1,
-        )
-        self.mirror.replies[archive_path(RELEASE)] = Reply(
-            body=zip_owl(unknown_encoding), headers=ZIP
-        )
+        """Given unsupported XML encodings, when imported, then refusal is structured."""
+        for encoding in ("no-such-xml-encoding", "gb2312", "utf-32"):
+            with self.subTest(encoding=encoding):
+                archive = self.owl.replace(
+                    b'<?xml version="1.0"?>',
+                    f'<?xml version="1.0" encoding="{encoding}"?>'.encode(),
+                    1,
+                )
+                self.mirror.replies[archive_path(RELEASE)] = Reply(
+                    body=zip_owl(archive), headers=ZIP
+                )
 
-        error = self.refused()
+                error = self.refused()
 
-        self.assertEqual(error["code"], "upstream_unavailable", error)
-        self.assertIn("encoding", error["message"].lower())
+                self.assertEqual(error["code"], "upstream_unavailable", error)
+                self.assertIn("encoding", error["message"].lower())
 
     def test_malformed_version_is_withheld_and_not_echoed_in_the_cli_error(self):
         """Given malformed versionInfo, when imported, then it is withheld and not echoed."""
@@ -655,26 +710,69 @@ class ReleaseArchiveTest(MCPSessionTestCase):
         self.assertNotIn(declared, error["message"])
 
     def test_archive_sink_enospc_is_an_actionable_cli_error_not_a_traceback(self):
-        """Given ENOSPC while copying, when built, then CLI returns structured recovery guidance."""
+        """Given ENOSPC at scratch creation, write or flush, then CLI returns recovery guidance."""
         failure = OSError(ENOSPC, "No space left on device")
 
         class FullSink(io.BytesIO):
-            def write(self, _chunk):
-                raise failure
+            def __init__(self, failure_point: str) -> None:
+                super().__init__()
+                self.failure_point = failure_point
+                self.close_calls = 0
 
-        original_builds = self.index.list_builds()
-        with patch("nci_sip_mcp.release_archive.TemporaryFile", return_value=FullSink()):
-            status, body, stderr = self.build()
+            def write(self, chunk: bytes) -> int:
+                if self.failure_point == "write":
+                    super().write(chunk[: len(chunk) // 2])
+                    raise failure
+                return super().write(chunk)
 
-        self.assertEqual(status, 1, (body, stderr))
-        error = body["error"]
-        self.assertEqual(error["code"], "internal_error", error)
-        self.assertRegex(
-            error["message"].lower(),
-            r"(free|check).*(disk|space)|(disk|space).*(free|check)",
-        )
-        self.assertNotIn("Traceback", stderr)
-        self.assertEqual(self.index.list_builds(), original_builds)
+            def flush(self) -> None:
+                if self.failure_point == "flush":
+                    raise failure
+                super().flush()
+
+            def close(self) -> None:
+                self.close_calls += 1
+                if self.close_calls == 1 and self.failure_point in {"write", "flush"}:
+                    raise failure
+                super().close()
+
+        def close_sink(sink):
+            sink.failure_point = "done"
+            if not sink.closed:
+                sink.close()
+
+        for failure_point in ("create", "write", "flush"):
+            with self.subTest(failure_point=failure_point):
+                self.mirror.requests = []
+                original_builds = self.index.list_builds()
+                sink = None
+                replacement = (
+                    patch(
+                        "nci_sip_mcp.release_archive.TemporaryFile",
+                        side_effect=failure,
+                    )
+                    if failure_point == "create"
+                    else patch("nci_sip_mcp.release_archive.TemporaryFile")
+                )
+                with replacement as temporary_file:
+                    if failure_point != "create":
+                        sink = FullSink(failure_point)
+                        self.addCleanup(close_sink, sink)
+                        temporary_file.return_value = sink
+                    status, body, stderr = self.build()
+
+                self.assertEqual(status, 1, (body, stderr))
+                error = body["error"]
+                self.assertEqual(error["code"], "internal_error", error)
+                self.assertRegex(
+                    error["message"].lower(),
+                    r"(free|check).*(disk|space)|(disk|space).*(free|check)",
+                )
+                self.assertNotIn("Traceback", stderr)
+                self.assertEqual(self.index.list_builds(), original_builds)
+                self.assertEqual(bool(self.mirror.requests), failure_point != "create")
+                if sink is not None:
+                    self.assertEqual(sink.close_calls, 1)
 
     def test_archive_cannot_claim_to_be_a_different_release(self):
         """Given another release is declared, then mismatch has served/source details."""
@@ -787,6 +885,8 @@ class ReleaseArchiveTest(MCPSessionTestCase):
             (("index-build",), "release"),
             (("index-build", "--release", "invalid"), "release"),
             (("index-build", "--release", RELEASE, "--sha256", "not-a-digest"), "sha256"),
+            (("index-build", "--release", RELEASE, "--sha256", "a" * 63), "sha256"),
+            (("index-build", "--release", RELEASE, "--sha256", "A" * 64), "sha256"),
         ):
             with self.subTest(arguments=arguments):
                 status, body, stderr = self.cli(*arguments)

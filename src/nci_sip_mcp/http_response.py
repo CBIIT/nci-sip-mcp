@@ -3,6 +3,7 @@
 import io
 import socket
 import sys
+from http import HTTPStatus
 from http.client import HTTPConnection, HTTPException, HTTPResponse, HTTPSConnection
 from typing import TYPE_CHECKING, Any
 
@@ -47,6 +48,14 @@ def content_length(response: Any) -> int:
         return int(response.headers.get("Content-Length") or 0)
     except ValueError:
         return 0
+
+
+def status_reason(status: int) -> str:
+    """Use the standard reason, never the platform-controlled status line."""
+    try:
+        return HTTPStatus(status).phrase
+    except ValueError:
+        return ""
 
 
 class _DeadlineSocket(io.RawIOBase):

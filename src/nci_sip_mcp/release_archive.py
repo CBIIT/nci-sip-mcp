@@ -8,17 +8,19 @@ derived value is `active`, by the owner's rule (#1475): false exactly when a `P3
 
 from __future__ import annotations
 
+import errno
 import re
 import zipfile
 import zlib
 from collections.abc import Iterator, Mapping
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import date
 from tempfile import TemporaryFile
 from typing import IO, Literal
 from xml.etree import ElementTree
 
-from .errors import PlatformError
+from .errors import PlatformError, index_storage_error
 from .http_client import HttpClient
 from .validation import NCIT_CODE_FORM
 
@@ -99,7 +101,10 @@ def download(
     """
     path = archive_path(release)
     url = client.url(path)
-    scratch = TemporaryFile()  # noqa: SIM115 - the caller owns and closes it
+    try:
+        scratch = TemporaryFile()  # noqa: SIM115 - the caller owns and closes it
+    except OSError:
+        raise index_storage_error() from None
     try:
         content_type, digest = client.download(path, scratch, MAX_ARCHIVE_BYTES)
         if content_type not in _ZIP_TYPES:
@@ -114,7 +119,8 @@ def download(
             )
         _verify_zip(scratch, release, url)
     except BaseException:
-        scratch.close()
+        with suppress(OSError):
+            scratch.close()
         raise
     return scratch, Origin(url, MEMBER_NAME, digest)
 
@@ -123,31 +129,43 @@ def _verify_zip(archive: IO[bytes], release: str, url: str) -> None:
     """One known member, within its bound, whose CRC holds to the end."""
     try:
         with zipfile.ZipFile(archive) as opened:
-            if opened.namelist() != [MEMBER_NAME]:
-                raise _not_published(release, url, f"the archive does not hold {MEMBER_NAME} alone")
-            member = opened.getinfo(MEMBER_NAME)
-            if member.file_size > MAX_MEMBER_BYTES:
-                raise PlatformError(
-                    "bound_exceeded",
-                    f"{MEMBER_NAME} exceeds the {MAX_MEMBER_BYTES}-byte limit "
-                    f"({member.file_size} bytes); check the EVS release archive. Nothing was "
-                    "imported and the working index is unchanged.",
-                    bound="MAX_MEMBER_BYTES",
-                    limit=MAX_MEMBER_BYTES,
-                    reached=member.file_size,
-                )
-            if member.compress_type not in _SUPPORTED_COMPRESSION:
-                raise _unreadable(f"{MEMBER_NAME} uses unsupported ZIP compression")
-            try:
-                with opened.open(member) as stream:
-                    while stream.read(_CHUNK):
-                        pass
-            except RuntimeError:
-                raise _unreadable(
-                    f"{MEMBER_NAME} is encrypted or uses unsupported ZIP compression"
-                ) from None
+            _verify_member(opened, release, url)
     except zipfile.BadZipFile, KeyError, EOFError, zlib.error:
         raise _not_published(release, url, "the reply is not a complete ZIP archive") from None
+    except NotImplementedError:
+        raise _unreadable("it uses an unsupported ZIP format version") from None
+    except ValueError:
+        raise _unreadable("its ZIP directory is invalid") from None
+    except OSError as error:
+        if error.errno != errno.EINVAL:
+            raise
+        raise _unreadable("its ZIP directory is invalid") from None
+
+
+def _verify_member(opened: zipfile.ZipFile, release: str, url: str) -> None:
+    if opened.namelist() != [MEMBER_NAME]:
+        raise _not_published(release, url, f"the archive does not hold {MEMBER_NAME} alone")
+    member = opened.getinfo(MEMBER_NAME)
+    if member.file_size > MAX_MEMBER_BYTES:
+        raise PlatformError(
+            "bound_exceeded",
+            f"{MEMBER_NAME} exceeds the {MAX_MEMBER_BYTES}-byte limit "
+            f"({member.file_size} bytes); check the EVS release archive. Nothing was "
+            "imported and the working index is unchanged.",
+            bound="MAX_MEMBER_BYTES",
+            limit=MAX_MEMBER_BYTES,
+            reached=member.file_size,
+        )
+    if member.compress_type not in _SUPPORTED_COMPRESSION:
+        raise _unreadable(f"{MEMBER_NAME} uses unsupported ZIP compression")
+    try:
+        with opened.open(member) as stream:
+            while stream.read(_CHUNK):
+                pass
+    except RuntimeError:
+        raise _unreadable(
+            f"{MEMBER_NAME} is encrypted or uses unsupported ZIP compression"
+        ) from None
 
 
 @dataclass(frozen=True, slots=True)
@@ -208,7 +226,7 @@ def _events(
         with opened.open(MEMBER_NAME) as stream:
             try:
                 yield from ElementTree.iterparse(stream, events=kinds)  # noqa: S314 - see above
-            except LookupError:
+            except LookupError, ValueError:
                 raise _unreadable(f"{MEMBER_NAME} uses an unsupported XML encoding") from None
             except ElementTree.ParseError:
                 raise _unreadable(f"{MEMBER_NAME} is not complete RDF/XML") from None

@@ -38,7 +38,7 @@ from functools import partial
 from http import HTTPStatus
 from http.client import HTTPException, HTTPResponse, IncompleteRead
 from ipaddress import IPv6Address
-from typing import TYPE_CHECKING, Any, BinaryIO, override
+from typing import TYPE_CHECKING, Any, BinaryIO, NoReturn, override
 from urllib.error import HTTPError, URLError
 from urllib.parse import SplitResult, unquote, urlencode, urljoin, urlsplit
 from urllib.request import (
@@ -64,7 +64,7 @@ from .bounds import (
     current_budget,
     current_deadline,
 )
-from .errors import PlatformError, current_correlation_id, with_next_step
+from .errors import PlatformError, current_correlation_id, index_storage_error, with_next_step
 from .errors import RequestPolicyError as RequestPolicyError  # noqa: PLC0414 - public export.
 from .errors import UpstreamError as UpstreamError  # noqa: PLC0414 - public export.
 from .http_response import (
@@ -72,6 +72,7 @@ from .http_response import (
     FramedHTTPSConnection,
     content_length,
     read_progress,
+    status_reason,
 )
 from .request_policy import (
     ControlledRequest,
@@ -374,6 +375,14 @@ def _error_payload(payload: bytes) -> str:
     return str(body.get("message") or "") if isinstance(body, dict) else ""
 
 
+def _record_local_sink_error(error: OSError, attempt: _Attempt) -> NoReturn:
+    attempt.failure = "local_io"
+    attempt.error_type = type(error).__name__
+    if error.errno == errno.ENOSPC:
+        raise index_storage_error() from None
+    raise error
+
+
 def _copy_bounded(
     response: Any, sink: BinaryIO, limit: int, label: str, bound: str, attempt: _Attempt
 ) -> tuple[str, int]:
@@ -395,30 +404,12 @@ def _copy_bounded(
         try:
             sink.write(chunk)
         except OSError as exc:
-            attempt.failure = "local_io"
-            attempt.error_type = type(exc).__name__
-            if exc.errno == errno.ENOSPC:
-                raise PlatformError(
-                    "internal_error",
-                    "Index storage is unavailable. Free space in the temporary directory or "
-                    "set TMPDIR to a directory with enough space, then rerun index-build.",
-                ) from None
-            if exc.errno == errno.ENOSPC:
-                raise PlatformError(
-                    "internal_error",
-                    "Index storage is unavailable. Free space in the temporary directory or "
-                    "set TMPDIR to a directory with enough space, then rerun index-build.",
-                ) from None
-            raise
-    return digest.hexdigest(), written
-
-
-def _status_reason(status: int) -> str:
-    """Use the standard reason, never the platform-controlled status line."""
+            _record_local_sink_error(exc, attempt)
     try:
-        return HTTPStatus(status).phrase
-    except ValueError:
-        return ""
+        sink.flush()
+    except OSError as exc:
+        _record_local_sink_error(exc, attempt)
+    return digest.hexdigest(), written
 
 
 def _http_date(value: str) -> datetime | None:
@@ -717,7 +708,7 @@ class HttpClient:
         *,
         redirect: CheckedErrorDetails | None = None,
     ) -> Exception:
-        reason = " ".join(part for part in (f"HTTP {status}", _status_reason(status)) if part)
+        reason = " ".join(part for part in (f"HTTP {status}", status_reason(status)) if part)
         message = self._redact(f"{self.label} request failed for {path}: {reason}")
         if status == HTTPStatus.TOO_MANY_REQUESTS or status >= HTTPStatus.INTERNAL_SERVER_ERROR:
             return _Transient(
@@ -744,7 +735,7 @@ class HttpClient:
             raise _Transient(
                 self._redact(
                     f"{self.label} request failed for {path}: HTTP {status} "
-                    f"{_status_reason(status)} is not a complete answer"
+                    f"{status_reason(status)} is not a complete answer"
                 ),
                 status=status,
                 retry_after=retry_after,
