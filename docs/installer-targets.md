@@ -58,7 +58,9 @@ rechecks and EOF returns BLOCKED JSON. Non-TTY stdin and `--non-interactive` nev
 ## Processes and removal
 
 `start --transport stdio` prints a JSON client configuration containing the owned executable,
-arguments and required environment; it opens no listener. HTTP binds `127.0.0.1`, uses
+arguments and required environment; it opens no listener. The executable and server data
+directory use absolute paths even with a relative `--data-dir`, so the client can start
+the server from another directory. HTTP binds `127.0.0.1`, uses
 trusted-local access and explicitly sets `NCI_SIP_HTTP_REQUIRE_INDEX=0`: the installer stays
 server-only, while the index uses the [independent local index path](local-guide.md#index). HTTP
 verification reuses a process whose PID and recorded start-time identity match. With no recorded
