@@ -37,9 +37,11 @@ RETIRED_STATUS = "Retired_Concept"
 _RDF = "{http://www.w3.org/1999/02/22-rdf-syntax-ns#}"
 _OWL = "{http://www.w3.org/2002/07/owl#}"
 _NCIT = "{http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#}"
+_NCIT_ONTOLOGY = "http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl"
 _DC = "{http://purl.org/dc/elements/1.1/}"
 _ZIP_TYPES = frozenset({"application/zip", "application/x-zip-compressed"})
 _SUPPORTED_COMPRESSION = frozenset({zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED})
+_XSD_BOOLEAN = {"true": True, "1": True, "false": False, "0": False}
 _CHUNK = 1024 * 1024
 _MONTHS = (
     "January",
@@ -174,8 +176,8 @@ class Header:
     date: str
 
 
-def header(archive: IO[bytes]) -> Header:
-    """The release that the file declares, read before any record."""
+def _root_children(archive: IO[bytes]) -> Iterator[ElementTree.Element]:
+    """Yield and release the RDF root's children, keeping parser memory bounded by one node."""
     depth = 0
     root: ElementTree.Element | None = None
     for event, node in _events(archive, ("start", "end")):
@@ -183,12 +185,32 @@ def header(archive: IO[bytes]) -> Header:
             root = root if root is not None else node
             depth += 1
             continue
-        if node.tag == f"{_OWL}Ontology":
-            return Header(node.findtext(f"{_OWL}versionInfo", ""), _iso_date(node))
         depth -= 1
         if depth == 1 and root is not None:
+            yield node
             root.remove(node)
-    raise _unreadable("it declares no ontology header")
+
+
+def header(archive: IO[bytes]) -> Header:
+    """The single NCIt ontology header and release, validated before any record."""
+    found: Header | None = None
+    for node in _root_children(archive):
+        if node.tag == f"{_OWL}Ontology":
+            if found is not None:
+                raise _unreadable("it declares more than one ontology header")
+            found = _header_record(node)
+    if found is None:
+        raise _unreadable("it declares no NCIt ontology header")
+    return found
+
+
+def _header_record(ontology: ElementTree.Element) -> Header:
+    if ontology.get(f"{_RDF}about") != _NCIT_ONTOLOGY:
+        raise _unreadable("its ontology header is not the NCIt Thesaurus ontology")
+    versions = ontology.findall(f"{_OWL}versionInfo")
+    if len(versions) != 1 or not (version := versions[0].text):
+        raise _unreadable("its NCIt ontology header must declare exactly one release version")
+    return Header(version, _iso_date(ontology))
 
 
 def _iso_date(ontology: ElementTree.Element) -> str:
@@ -246,17 +268,8 @@ type _Entry = dict[str, object]
 def concepts(archive: IO[bytes], header: Header) -> Iterator[FileRecord]:
     """Each class as a file record, its axioms joined; axioms follow their class in the file."""
     reader = _Reader(header)
-    depth = 0
-    root: ElementTree.Element | None = None
-    for event, node in _events(archive, ("start", "end")):
-        if event == "start":
-            root = root if root is not None else node
-            depth += 1
-            continue
-        depth -= 1
-        if depth == 1 and root is not None:
-            yield from reader.take(node)
-            root.remove(node)
+    for node in _root_children(archive):
+        yield from reader.take(node)
     yield from reader.finish()
 
 
@@ -281,9 +294,13 @@ class _Reader:
         self.names: dict[str, str] = {}
         self.pending: _Pending | None = None
         self.done: set[str] = set()
+        self.descriptions: set[str] = set()
         self.unmatched_axioms: set[str] = set()
 
     def take(self, node: ElementTree.Element) -> Iterator[FileRecord]:
+        if node.tag == f"{_RDF}Description":
+            self._description(node)
+            return
         if node.tag not in _TOP_LEVEL:
             return
         if node.tag == f"{_OWL}AnnotationProperty":
@@ -291,11 +308,26 @@ class _Reader:
         elif node.tag == f"{_OWL}Axiom":
             self._join(node)
         else:
-            pending = _pending(node, self.header, self.names)
-            if pending.code in self.unmatched_axioms:
-                raise _unreadable(f"an axiom of concept {pending.code} precedes its class")
-            yield from self.finish()
-            self.pending = pending
+            yield from self._class(node)
+
+    def _description(self, node: ElementTree.Element) -> None:
+        code = node.get(f"{_RDF}about", "").rpartition("#")[2]
+        if not re.fullmatch(NCIT_CODE_FORM, code):
+            return
+        if (self.pending is not None and code == self.pending.code) or code in self.done:
+            raise _unreadable(f"rdf:Description for concept {code} is separate from its class")
+        self.descriptions.add(code)
+
+    def _class(self, node: ElementTree.Element) -> Iterator[FileRecord]:
+        pending = _pending(node, self.header, self.names)
+        if pending.code in self.descriptions:
+            raise _unreadable(
+                f"rdf:Description for concept {pending.code} is separate from its class"
+            )
+        if pending.code in self.unmatched_axioms:
+            raise _unreadable(f"an axiom of concept {pending.code} precedes its class")
+        yield from self.finish()
+        self.pending = pending
 
     def finish(self) -> Iterator[FileRecord]:
         if self.pending is not None:
@@ -340,6 +372,8 @@ def _pending(node: ElementTree.Element, header: Header, names: dict[str, str]) -
     code, name = values.get("NHC0", [""])[0], values.get("P108", [""])[0]
     if not code or not name:
         raise _unreadable("a class has no NHC0 code or P108 preferred name")
+    if node.get(f"{_RDF}about") != f"{_NCIT_ONTOLOGY}#{code}":
+        raise _unreadable("a class's NHC0 code does not match its rdf:about identifier")
     properties = _properties(literals, names)
     record: FileRecord = {
         "code": code,
@@ -348,13 +382,22 @@ def _pending(node: ElementTree.Element, header: Header, names: dict[str, str]) -
         "version": header.version,
         "properties": properties,
     }
-    if node.findtext(f"{_OWL}deprecated") == "true":
-        record["deprecated"] = True
+    _deprecated(node, record)
     texts = {
         "synonyms": _texts(values, _SYNONYMS, "name"),
         "definitions": _texts(values, _DEFINITIONS, "definition"),
     }
     return _Pending(code, record, list(dict.fromkeys(values.get("P310", []))), texts, properties)
+
+
+def _deprecated(node: ElementTree.Element, record: FileRecord) -> None:
+    element = node.find(f"{_OWL}deprecated")
+    if element is None:
+        return
+    value = (element.text or "").strip()
+    if value not in _XSD_BOOLEAN:
+        raise _unreadable("a class has an invalid owl:deprecated boolean")
+    record["deprecated"] = _XSD_BOOLEAN[value]
 
 
 def _grouped(literals: list[tuple[str, str]]) -> dict[str, list[str]]:
