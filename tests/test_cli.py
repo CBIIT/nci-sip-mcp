@@ -9,6 +9,7 @@ import tempfile
 import threading
 import unittest
 from contextlib import ExitStack, closing, redirect_stderr, redirect_stdout
+from dataclasses import replace
 from itertools import product
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -378,6 +379,31 @@ class MainTest(unittest.TestCase):
         self.assertIn("raw", cached)
         code, failed, _ = self.run_cli("lookup", "C3262", "--live-only", context=context)
         self.assertEqual((code, failed["error"]["code"]), (1, "upstream_unavailable"))
+
+    def test_one_sample_keeps_the_retrieval_time_of_each_evs_batch(self, _):
+        context = self.fake_context()
+        context.settings = replace(context.settings, index_batch_size=1)
+        arrivals = {"C3262": "2026-06-29T13:14:15Z", "C40704": "2026-06-29T13:15:16Z"}
+        read = context.evs.get_concepts_by_codes
+        now = "2026-06-29T13:14:00Z"
+
+        def receive(codes, **options):
+            nonlocal now
+            rows = read(codes, **options)
+            now = arrivals[codes[0]]
+            return rows
+
+        with (
+            patch.object(context.evs, "get_concepts_by_codes", receive),
+            patch("nci_sip_mcp.evs.utc_now_iso", side_effect=lambda: now),
+        ):
+            code, result, _ = self.run_cli("index-sample", *arrivals, context=context)
+        self.assertEqual(code, 0, result)
+        context.evs.errors = {"get_concept": UpstreamUnavailableError("down")}
+        for identifier, timestamp in arrivals.items():
+            code, stored, _ = self.run_cli("lookup", identifier, context=context)
+            self.assertEqual(code, 0, stored)
+            self.assertEqual(stored["provenance"]["retrievedAt"], timestamp)
 
     def test_default_search_and_fallback_lookup_show_the_published_retirement(self, _):
         retired = concept("C15368", "Treatment", active=False, conceptStatus="Retired_Concept")
