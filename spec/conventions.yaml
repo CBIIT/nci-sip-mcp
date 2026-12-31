@@ -115,9 +115,10 @@ A5:
       at once with upstream_unavailable, surface and retryAfter rounded up to whole seconds
       (at least one). Only the request that received the overload may wait for one eligible
       retry: up to the configured minimum pause within its call deadline, or up to 60 seconds without a
-      deadline. Once overload headers arrive, report the original overload on later
-      rate refusal or deadline expiry, even while reading the error body: upstream_unavailable
-      with status and Retry-After subject to the error detail rules.
+      deadline. An interrupted body read after overload headers does not change retry
+      eligibility or timing. On a terminal body read failure, later rate refusal or deadline
+      expiry, report the original overload as upstream_unavailable with status and Retry-After
+      subject to the error detail rules.
       After expiry allow one start per rolling second, doubling each elapsed second up to
       the configured rate, regardless of results. With no rate set, a single local user
       can retry immediately at expiry without a start limit.

@@ -121,7 +121,9 @@ uses these per-sender shares for the three API groups below. There are no defaul
 Optional profile fields `apiMaxConcurrentCalls`, `httpMaxSessionsPerPrincipal`,
 `maxConcurrentCalls`, `toolStartsPerSecond`, `apiMinPauseSeconds` and `apiMaxPauseSeconds`
 follow the "Administrator limits" table in the QUICKSTART guide. Preflight
-checks combinations against the defaults for omitted fields. Only explicit fields enter
+checks combinations against the defaults for omitted fields. A conflict names both fields:
+`apiMaxConcurrentCalls` must not exceed `maxConcurrentCalls`, and `apiMinPauseSeconds`
+must not exceed `apiMaxPauseSeconds`. Only explicit fields enter
 the evidence digest and the task environment. This task is stateless, so the per-principal
 session limit has no effect here.
 
