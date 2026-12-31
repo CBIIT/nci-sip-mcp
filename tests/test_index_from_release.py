@@ -5,18 +5,20 @@ import socket
 import sys
 import threading
 from contextlib import nullcontext, redirect_stderr, redirect_stdout
+from errno import ENOSPC
 from hashlib import sha256
 from http.server import HTTPServer
 from pathlib import Path
 from typing import override
 from unittest.mock import patch
-from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
+from urllib.parse import urlsplit
+from zipfile import ZIP_BZIP2, ZIP_DEFLATED, ZIP_LZMA, ZIP_STORED, ZipFile, ZipInfo
 
 from index_cases import activate_sample, judged, open_test_index
 
 from fakes import Handler, MCPSessionTestCase, Reply, concept, terminology_row
 from nci_sip_mcp.cli import main
-from nci_sip_mcp.config import Settings
+from nci_sip_mcp.config import DEFAULT_EVS_FTP_URL, Settings
 from nci_sip_mcp.context import Context
 from nci_sip_mcp.http_client import RequestPolicyError
 from nci_sip_mcp.request_policy import using_request_policy
@@ -44,12 +46,22 @@ def archive_path(release):
     return f"/mirror/archive/{release}_Release/{ARCHIVE}"
 
 
-def zip_owl(owl, member=MEMBER, *others):
+def zip_owl(owl, member=MEMBER, *others, compression=ZIP_DEFLATED):
     output = io.BytesIO()
-    with ZipFile(output, "w") as archive:
+    with ZipFile(output, "w", compression=compression) as archive:
         for name in (member, *others):
-            archive.writestr(ZipInfo(name), owl, compress_type=ZIP_DEFLATED)
+            archive.writestr(ZipInfo(name), owl, compress_type=compression)
     return output.getvalue()
+
+
+class TrackingSink(io.BytesIO):
+    def __init__(self):
+        super().__init__()
+        self.writes = 0
+
+    def write(self, chunk):
+        self.writes += 1
+        return super().write(chunk)
 
 
 def corrupted(archive):
@@ -291,14 +303,37 @@ class ReleaseArchiveTest(MCPSessionTestCase):
                 self.assertRegex(message.lower(), r"not .*under that name")
 
     def test_a_body_shorter_than_its_declared_length_is_an_incomplete_download(self):
-        """Given a short response body, when its length is declared, then import is refused."""
+        """Given a complete ZIP, when length is declared one byte larger, then import is refused."""
         self.mirror.replies[archive_path(RELEASE)] = Reply(
-            body=self.archive[:-1], headers=ZIP, declared_length=len(self.archive)
+            body=self.archive, headers=ZIP, declared_length=len(self.archive) + 1
         )
 
         error = self.refused()
 
         self.assertEqual(error["code"], "upstream_unavailable", error)
+
+    def test_http_202_and_206_are_refused_before_archive_bytes_are_copied(self):
+        """Given a valid ZIP with 202 or 206, when fetched, then no bytes are copied or indexed."""
+        original_builds = self.index.list_builds()
+        for status in (202, 206):
+            with self.subTest(status=status):
+                sink = TrackingSink()
+                self.mirror.replies[archive_path(RELEASE)] = Reply(
+                    status=status, body=self.archive, headers=ZIP
+                )
+                with patch("nci_sip_mcp.release_archive.TemporaryFile", return_value=sink):
+                    result = self.build()
+
+                self.assertEqual(sink.writes, 0, f"HTTP {status} copied archive bytes")
+                command_status, body, stderr = result
+                self.assertEqual(command_status, 1, (body, stderr))
+                error = body["error"]
+                self.assertEqual(error["code"], "upstream_unavailable", error)
+                self.assertEqual(error["details"]["status"], status, error)
+                self.assertEqual(self.index.list_builds(), original_builds)
+
+        self.mirror.replies[archive_path(RELEASE)] = Reply(body=self.archive, headers=ZIP)
+        self.assertEqual(self.built()["manifest"]["version"], RELEASE)
 
     def test_a_denying_request_policy_prevents_any_archive_connection(self):
         """Given a denying policy, when requested, then no socket reaches the archive mirror."""
@@ -428,6 +463,219 @@ class ReleaseArchiveTest(MCPSessionTestCase):
 
                 self.assertEqual(error["code"], "upstream_unavailable", error)
 
+    def test_only_stored_and_deflated_zip_members_are_accepted(self):
+        """Given BZIP2 or LZMA, when imported, then refuse; a stored ZIP still builds."""
+        for label, compression in (("BZIP2", ZIP_BZIP2), ("LZMA", ZIP_LZMA)):
+            with self.subTest(compression=label):
+                self.mirror.replies[archive_path(RELEASE)] = Reply(
+                    body=zip_owl(self.owl, compression=compression), headers=ZIP
+                )
+                error = self.refused()
+                self.assertEqual(error["code"], "upstream_unavailable", error)
+
+        for label, compression in (("stored", ZIP_STORED), ("deflated", ZIP_DEFLATED)):
+            with self.subTest(compression=label):
+                self.mirror.replies[archive_path(RELEASE)] = Reply(
+                    body=zip_owl(self.owl, compression=compression), headers=ZIP
+                )
+                status, body, stderr = self.build()
+                self.assertEqual(status, 0, (body, stderr))
+                self.assertEqual(body["manifest"]["version"], RELEASE)
+
+    def test_property_axioms_join_declared_properties_and_preserve_qualifier_values(self):
+        """Given property axioms, when read, then they join entries with lossless qualifiers."""
+        owl = self.owl
+        first_class = (
+            b'    <owl:Class rdf:about="'
+            b"http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#C104597"
+            b'">'
+        )
+        declarations = b"""    <owl:AnnotationProperty rdf:about="http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#P375">
+        <NHC0>P375</NHC0><P108>External_Source</P108>
+    </owl:AnnotationProperty>
+    <owl:AnnotationProperty rdf:about="http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#P211">
+        <NHC0>P211</NHC0><P108>Registry_Reference</P108>
+    </owl:AnnotationProperty>
+"""
+        owl = owl.replace(first_class, declarations + first_class, 1)
+        preferred_name = b"<P108>Overall Emotional Well-Being Question</P108>"
+        owl = owl.replace(
+            preferred_name,
+            preferred_name
+            + b"\n        <P375>Source record</P375>"
+            + b"\n        <P211>Registry record</P211>"
+            + b"\n        <P999>Undeclared record</P999>",
+            1,
+        )
+        axiom_anchor = b"    </owl:Class>\n    <owl:Axiom>"
+        property_axioms = b"""    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#C104597"/>
+        <owl:annotatedProperty rdf:resource="http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#P375"/>
+        <owl:annotatedTarget>Source record</owl:annotatedTarget>
+        <P300>first</P300><P300>second</P300>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#C104597"/>
+        <owl:annotatedProperty rdf:resource="http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#P211"/>
+        <owl:annotatedTarget>Registry record</owl:annotatedTarget>
+        <P301>single</P301>
+    </owl:Axiom>
+"""
+        owl = owl.replace(
+            axiom_anchor,
+            b"    </owl:Class>\n" + property_axioms + b"    <owl:Axiom>",
+            1,
+        )
+        self.mirror.replies[archive_path(RELEASE)] = Reply(body=zip_owl(owl), headers=ZIP)
+
+        self.succeeded("index-activate", self.built()["buildId"])
+        properties = self.indexed("Overall Emotional Well-Being Question")["raw"]["properties"]
+        selected = {
+            entry["code"]: entry
+            for entry in properties
+            if entry["code"] in {"P375", "P211", "P999"}
+        }
+        self.assertEqual(
+            selected,
+            {
+                "P375": {
+                    "code": "P375",
+                    "type": "External_Source",
+                    "value": "Source record",
+                    "qualifiers": {"P300": ["first", "second"]},
+                },
+                "P211": {
+                    "code": "P211",
+                    "type": "Registry_Reference",
+                    "value": "Registry record",
+                    "qualifiers": {"P301": "single"},
+                },
+                "P999": {"code": "P999", "value": "Undeclared record"},
+            },
+        )
+
+    def test_property_axiom_for_unstated_value_refuses_the_archive(self):
+        """Given an axiom for a property value the class lacks, then the archive is refused."""
+        axiom = b"""    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#C104597"/>
+        <owl:annotatedProperty rdf:resource="http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#P375"/>
+        <owl:annotatedTarget>Not stated on the class</owl:annotatedTarget>
+        <P300>source</P300>
+    </owl:Axiom>
+"""
+        owl = self.owl.replace(
+            b"    <owl:Axiom>\n        <owl:annotatedSource",
+            axiom + b"    <owl:Axiom>\n        <owl:annotatedSource",
+            1,
+        )
+        self.mirror.replies[archive_path(RELEASE)] = Reply(body=zip_owl(owl), headers=ZIP)
+
+        error = self.refused()
+
+        self.assertEqual(error["code"], "upstream_unavailable", error)
+
+    def test_impossible_archive_date_is_a_structured_refusal(self):
+        """Given an impossible calendar date, when imported, then no build is created."""
+        impossible_date = self.owl.replace(
+            b"<dc:date>September 28, 2026</dc:date>",
+            b"<dc:date>September 31, 2026</dc:date>",
+            1,
+        )
+        self.mirror.replies[archive_path(RELEASE)] = Reply(
+            body=zip_owl(impossible_date), headers=ZIP
+        )
+
+        error = self.refused()
+
+        self.assertEqual(error["code"], "upstream_unavailable", error)
+        self.assertIn("date", error["message"].lower())
+
+    def test_unknown_xml_encoding_is_a_structured_refusal(self):
+        """Given an unknown XML encoding, when imported, then failure is returned as JSON."""
+        unknown_encoding = self.owl.replace(
+            b'<?xml version="1.0"?>',
+            b'<?xml version="1.0" encoding="no-such-xml-encoding"?>',
+            1,
+        )
+        self.mirror.replies[archive_path(RELEASE)] = Reply(
+            body=zip_owl(unknown_encoding), headers=ZIP
+        )
+
+        error = self.refused()
+
+        self.assertEqual(error["code"], "upstream_unavailable", error)
+        self.assertIn("encoding", error["message"].lower())
+
+    def test_malformed_version_is_withheld_and_not_echoed_in_the_cli_error(self):
+        """Given malformed versionInfo, when imported, then it is withheld and not echoed."""
+        canary = "private build of 26.09d;" + ("x" * 100_000)
+        malformed_version = self.owl.replace(
+            b"<owl:versionInfo>26.09d</owl:versionInfo>",
+            f"<owl:versionInfo>{canary}</owl:versionInfo>".encode(),
+            1,
+        )
+        self.mirror.replies[archive_path(RELEASE)] = Reply(
+            body=zip_owl(malformed_version), headers=ZIP
+        )
+
+        error = self.refused()
+
+        self.assertEqual(error["code"], "release_mismatch", error)
+        self.assertEqual(
+            error["details"],
+            {"requested": RELEASE, "withheld": ["served"], "source": "evs"},
+        )
+        self.assertNotIn(canary, error["message"])
+        self.assertLess(len(error["message"]), 512)
+
+    def test_redacted_release_form_value_is_withheld_from_the_cli_error(self):
+        """Given a secret-shaped release, when mismatched, then it is withheld."""
+        declared = "26.10d"
+        context = Context(Settings.from_env())
+        context.evs.http.redact_values = (declared,)
+        redacted_version = self.owl.replace(
+            b"<owl:versionInfo>26.09d</owl:versionInfo>",
+            f"<owl:versionInfo>{declared}</owl:versionInfo>".encode(),
+            1,
+        )
+        requested = "26.12d"
+        self.mirror.replies[archive_path(requested)] = Reply(
+            body=zip_owl(redacted_version), headers=ZIP
+        )
+
+        with patch("nci_sip_mcp.cli.Context", return_value=context):
+            status, body, stderr = self.build(release=requested)
+
+        self.assertEqual(status, 1, (body, stderr))
+        error = body["error"]
+        self.assertEqual(
+            error["details"],
+            {"requested": requested, "withheld": ["served"], "source": "evs"},
+        )
+        self.assertNotIn(declared, error["message"])
+
+    def test_archive_sink_enospc_is_an_actionable_cli_error_not_a_traceback(self):
+        """Given ENOSPC while copying, when built, then CLI returns structured recovery guidance."""
+        failure = OSError(ENOSPC, "No space left on device")
+
+        class FullSink(io.BytesIO):
+            def write(self, _chunk):
+                raise failure
+
+        original_builds = self.index.list_builds()
+        with patch("nci_sip_mcp.release_archive.TemporaryFile", return_value=FullSink()):
+            status, body, stderr = self.build()
+
+        self.assertEqual(status, 1, (body, stderr))
+        error = body["error"]
+        self.assertEqual(error["code"], "internal_error", error)
+        self.assertRegex(
+            error["message"].lower(),
+            r"(free|check).*(disk|space)|(disk|space).*(free|check)",
+        )
+        self.assertNotIn("Traceback", stderr)
+        self.assertEqual(self.index.list_builds(), original_builds)
+
     def test_archive_cannot_claim_to_be_a_different_release(self):
         """Given another release is declared, then mismatch has served/source details."""
         requested = "26.12d"
@@ -527,7 +775,7 @@ class ReleaseArchiveTest(MCPSessionTestCase):
         self.assertEqual(body["error"]["code"], "upstream_unavailable", body)
         self.assertEqual(len(attempts), 1)
         host, port = attempts[0]
-        self.assertTrue(host.endswith("nci.nih.gov"), host)
+        self.assertEqual(host, urlsplit(DEFAULT_EVS_FTP_URL).hostname)
         self.assertEqual(port, 443)
         self.assertEqual(self.mirror.connections, [])
         self.assertEqual(self.index.list_builds(), original_builds)
