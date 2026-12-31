@@ -48,7 +48,6 @@ class EVSClientTest(unittest.TestCase):
         cases = (
             ("get_concepts_by_codes", (["C1"], selected), lambda row: [row]),
             ("get_relationship_catalogue", (selected, "role"), lambda row: [row]),
-            ("get_index_page", (selected, 0), lambda row: {"total": 1, "concepts": [row]}),
             (
                 "search_concepts",
                 (selected, "Concept", "lexical", 0, 10),

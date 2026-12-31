@@ -113,7 +113,9 @@ search_concepts:
     metadata.conceptStatuses, and that status is what is sent. On 2 October 2026 this holds
     for NCIt alone. Every mode takes the same two values. Search cannot leave retired
     concepts out: the platform offers no such selection, and each result's active and status
-    let a caller drop them itself.
+    let a caller drop them itself. A semantic or hybrid result from an index built from a
+    release archive has no status when the file gives two or more status values; statuses then
+    lists them all in file order.
     Lexical and typeahead accept one property code/name with one exact propertyValue, and
     one NCIt subset code or the single * (belongs to at least one subset), conjoined with
     any text. query may be omitted only with both property and propertyValue. Property names

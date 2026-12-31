@@ -53,6 +53,7 @@ from nci_sip_mcp.handlers import DEFAULT_MAPSET_PAGE_SIZE, MAX_MAPSET_PAGE_SIZE
 from nci_sip_mcp.http_client import MAX_RETRY_DELAY_SECONDS
 from nci_sip_mcp.models import IndexManifest
 from nci_sip_mcp.registry import _JSON_LEVELS, SPECS
+from nci_sip_mcp.release_archive import MAX_ARCHIVE_BYTES, MAX_MEMBER_BYTES
 from nci_sip_mcp.server import MAX_RESOURCE_URI, create_mcp
 from nci_sip_mcp.traffic_identity import IdentitySnapshot, installation_label, user_agent
 from nci_sip_mcp.transport import (
@@ -872,6 +873,10 @@ class DocumentationTest(unittest.TestCase):
                 MAX_AUDITED_UNCLASSIFIED
             ),
             "Entries of any one list or object in tool arguments": f"{MAX_ARGUMENT_ENTRIES:,}",
+            "`index-build` release archive (`MAX_ARCHIVE_BYTES`)": (
+                f"{MAX_ARCHIVE_BYTES // 2**20} MiB"
+            ),
+            "`index-build` archive member (`MAX_MEMBER_BYTES`)": f"{MAX_MEMBER_BYTES // 2**30} GiB",
             "Nesting of a JSON argument on the command line": f"{_JSON_LEVELS} levels",
             "Codes, ids, releases, versions and terminologies in tool arguments": (
                 f"{MAX_IDENTIFIER_TEXT} Unicode code points"
@@ -1068,7 +1073,7 @@ class DocumentationTest(unittest.TestCase):
             for parser in subcommands.choices.values()
             for flag in parser._option_string_actions
         }
-        self.assertLessEqual(set(re.findall(r"(?<![\w-])--[a-z][a-z-]+", runtime_guide)), flags)
+        self.assertLessEqual(set(re.findall(r"(?<![\w-])--[a-z][a-z0-9-]+", runtime_guide)), flags)
 
     def test_quickstart_cli_section_names_subcommands_the_cli_has(self):
         (subcommands,) = build_parser()._subparsers._group_actions

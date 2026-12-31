@@ -7,7 +7,7 @@ without importing the optional `mcp` package.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, fields
@@ -56,6 +56,8 @@ class ProvenanceEnvelope[Release: dict[str, str] | None = dict[str, str]]:
     source_uri: str | None = None
     upstream: dict[str, Any] | None = None
     attribution: str | None = None
+    # The release archive, member and SHA-256 of a record built from the EVS file server.
+    origin: dict[str, str] | None = None
 
     def without_release(self) -> _ProvenanceFields:
         data: _ProvenanceFields = {
@@ -75,7 +77,7 @@ class ProvenanceEnvelope[Release: dict[str, str] | None = dict[str, str]]:
         return data
 
     def to_dict(self) -> dict[str, Any]:
-        data = dict(self.without_release())
+        data = dict(self.without_release()) | (self.origin or {})
         if self.release is not None:
             data["release"] = self.release
         return data
@@ -259,6 +261,7 @@ class NcitConcept:
     source: str
     evidence: dict[str, object] = field(default_factory=dict)
     raw: dict[str, object] = field(default_factory=dict)
+    origin: dict[str, str] | None = None
 
     def provenance(self, source_uri: str | None) -> ProvenanceEnvelope:
         surface, served_by = _ORIGINS[self.source]
@@ -270,6 +273,7 @@ class NcitConcept:
             correlation_id=call_correlation_id(),
             source_uri=source_uri if served_by != "index" else None,
             upstream=upstream_origin(self.raw) if served_by != "index" else None,
+            origin=self.origin,
         )
 
     def to_dict(self, source_uri: str | None, include_raw: bool = False) -> dict[str, Any]:
@@ -288,10 +292,25 @@ class NcitConcept:
         }
         if isinstance(self.raw.get("active"), bool):
             data["active"] = self.raw["active"]
-        status = self.raw.get("conceptStatus")
-        if isinstance(status, str) and status:
-            data["status"] = status
+        data |= status_fields(self.raw)
         return data | {"raw": self.raw} if include_raw else data
+
+
+def status_fields(raw: Mapping[str, object]) -> dict[str, str | list[str]]:
+    """`status` as EVS or a file gives one; with two or more file values, `statuses` alone.
+
+    Choosing one of several values would invent a status, so `status` is then absent (#1475).
+    """
+    status = raw.get("conceptStatus")
+    if isinstance(status, str) and status:
+        return {"status": status}
+    match raw.get("statuses"):
+        case [str(only)]:
+            return {"status": only}
+        case [str(), str(), *_] as statuses:
+            return {"statuses": [str(value) for value in statuses]}
+        case _:
+            return {}
 
 
 def shown_model(model: str) -> str:

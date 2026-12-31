@@ -113,6 +113,9 @@ BASE_URL_VARIABLES = {
     "cadsr_ftp_url": "NCI_SIP_CADSR_FTP_URL",
     "ssis_sparql_url": "NCI_SIP_SSIS_SPARQL_URL",
 }
+# The EVS file server's NCIt folder; index-build appends /archive/<release>_Release/<file>.
+DEFAULT_EVS_FTP_URL = "https://evs.nci.nih.gov/ftp1/NCI_Thesaurus"
+EVS_FTP_VARIABLE = "NCI_SIP_EVS_FTP_URL"
 # NCIt's exclusion relationships are exactly R135 to R142 (convention A5.7).
 DEFAULT_EXCLUSION_ROLE_CODES = tuple(f"R{number}" for number in range(135, 143))
 ROLE_CODE_RE = re.compile(r"R[0-9]+")
@@ -215,6 +218,18 @@ def _resolve_base_urls(settings: Settings) -> None:
                 f"{variable} must be a plain http(s) URL without credentials, query or fragment"
             )
         object.__setattr__(settings, name, value)
+
+
+def _resolve_evs_ftp_url(settings: Settings) -> None:
+    """Only index-build reads the file server, so fixture mode leaves it unset until set."""
+    value = settings.evs_ftp_url
+    if not value:
+        if settings.upstream_mode != "fixture":
+            object.__setattr__(settings, "evs_ftp_url", DEFAULT_EVS_FTP_URL)
+    elif not _is_base_url(value):
+        raise ValueError(
+            f"{EVS_FTP_VARIABLE} must be a plain http(s) URL without credentials, query or fragment"
+        )
 
 
 def upstream_base_urls(*fields: str) -> tuple[str, ...]:
@@ -378,6 +393,7 @@ class Settings:
     cadsr_base_url: str = ""
     cadsr_ftp_url: str = ""
     ssis_sparql_url: str = ""
+    evs_ftp_url: str = ""
     release_channel: str = "monthly"
     exclusion_role_codes: tuple[str, ...] = DEFAULT_EXCLUSION_ROLE_CODES
     evs_license_key: str | None = field(default=None, repr=False)
@@ -421,6 +437,7 @@ class Settings:
         _require_choice("NCI_SIP_UPSTREAM_MODE", self.upstream_mode, UPSTREAM_MODES)
         _require_choice("NCI_SIP_RELEASE_CHANNEL", self.release_channel, RELEASE_CHANNELS)
         _resolve_base_urls(self)
+        _resolve_evs_ftp_url(self)
         _require_role_codes("NCI_SIP_EXCLUSION_ROLE_CODES", self.exclusion_role_codes)
         _require_licence_key(self.evs_license_key)
         _require_credential(self.cadsr_credential)
@@ -490,6 +507,7 @@ class Settings:
             mcp_tool_mode=os.getenv("NCI_SIP_MCP_TOOL_MODE", "typed"),
             upstream_mode=os.getenv("NCI_SIP_UPSTREAM_MODE", "live"),
             **urls,
+            evs_ftp_url=_env_url(EVS_FTP_VARIABLE),
             release_channel=os.getenv("NCI_SIP_RELEASE_CHANNEL", "monthly"),
             exclusion_role_codes=_env_role_codes(),
             evs_license_key=_env_optional("NCI_SIP_EVS_LICENSE_KEY"),

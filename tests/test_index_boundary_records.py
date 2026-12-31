@@ -1,13 +1,11 @@
 """Caller-visible records crossing the read and local-operator boundaries."""
 
 import logging
-from unittest.mock import patch
 
-from index_cases import judged
+from index_cases import inactive_build, judged
 
 from fakes import captured, concept, release
 from nci_sip_mcp.http_client import UpstreamUnavailableError
-from nci_sip_mcp.indexing import full_build
 from nci_sip_mcp.registry import invoke
 from test_server import ServerFixture
 
@@ -77,8 +75,7 @@ class IndexBoundaryRecordsTest(ServerFixture):
         # A distinct release exposes reads that accidentally keep using the sample.
         self.evs.release = release("26.07d", "2026-07-27")
         row = concept("C3262", "Neoplasm", version="26.07d")
-        with patch.object(self.evs, "get_index_page", return_value=(1, [row]), create=True):
-            built, _ = full_build(self.context, self.evs.release)
+        built = inactive_build(self.local_index, [row], date="2026-07-27", kind="production")
         self.local_index.evaluate(built.build_id, judged("C3262", "Neoplasm", release="26.07d"))
         invoke(self.context, "index_activate", build_id=built.build_id)
         with self.subTest(build="full"):

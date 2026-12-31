@@ -145,6 +145,9 @@ class _ProvenanceFields(TypedDict):
     attribution: NotRequired[str]
     registry: NotRequired[RegistryReference]
     graphs: NotRequired[list[GraphReference]]
+    archive: NotRequired[str]
+    member: NotRequired[str]
+    sha256: NotRequired[str]
 
 
 class Provenance(_ProvenanceFields):
@@ -246,6 +249,7 @@ class ConceptResult(TypedDict):
     terminology: str
     active: NotRequired[bool]
     status: NotRequired[str]
+    statuses: NotRequired[list[str]]
     evidence: dict[str, Any]
     provenance: Provenance
     fallback: NotRequired[Fallback]
@@ -371,6 +375,7 @@ class Concept(TypedDict):
     name: str
     active: bool
     status: NotRequired[str]
+    statuses: NotRequired[list[str]]
     leaf: NotRequired[bool]
     provenance: Provenance
     synonyms: NotRequired[list[dict[str, Any]]]
