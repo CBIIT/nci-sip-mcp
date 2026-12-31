@@ -21,7 +21,8 @@ pdm run python app.py service examples --as-of 2026-12-29T15:00:00Z --verify tmp
 ```
 
 The test command synthesizes the stacks with fixed inputs, rejects missing context and
-checks the inline limit and CloudFormation schema. Verification synthesizes into a temporary
+checks the inline limit and CloudFormation schema. At exactly 51,200 bytes the CLI omits
+the trailing line break so `--verify` accepts the file as written. Verification synthesizes into a temporary
 directory, so it never rewrites the submitted template, even inside `CDK_OUTDIR`.
 The root Ruff checks cover this project; root basedpyright, vulture and coverage thresholds do not.
 For CLI parity with the preinstalled
@@ -120,7 +121,9 @@ uses these per-sender shares for the three API groups below. There are no defaul
 Optional profile fields `apiMaxConcurrentCalls`, `httpMaxSessionsPerPrincipal`,
 `maxConcurrentCalls`, `toolStartsPerSecond`, `apiMinPauseSeconds` and `apiMaxPauseSeconds`
 follow the "Administrator limits" table in the QUICKSTART guide. Preflight
-checks combinations against the defaults for omitted fields. Only explicit fields enter
+checks combinations against the defaults for omitted fields. A conflict names both fields:
+`apiMaxConcurrentCalls` must not exceed `maxConcurrentCalls`, and `apiMinPauseSeconds`
+must not exceed `apiMaxPauseSeconds`. Only explicit fields enter
 the evidence digest and the task environment. This task is stateless, so the per-principal
 session limit has no effect here.
 

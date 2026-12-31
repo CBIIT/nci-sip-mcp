@@ -31,6 +31,7 @@ jobs:
       companions: ${{ steps.select.outputs.companions }}
       dependencies: ${{ steps.select.outputs.dependencies }}
       aws: ${{ steps.select.outputs.aws }}
+      aws_test: ${{ steps.select.outputs.aws_test }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -554,7 +555,7 @@ jobs:
   aws-test:
     name: AWS offline tests
     needs: [changes]
-    if: github.event_name != 'push' && needs.changes.outputs.aws != 'false'
+    if: github.event_name != 'push' && needs.changes.outputs.aws_test != 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

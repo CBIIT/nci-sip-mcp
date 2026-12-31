@@ -38,6 +38,10 @@ type Digest = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
 type Image = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9._/-]*@sha256:[a-f0-9]{64}$")]
 
 
+class _LimitConflictError(ValueError):
+    """A fixed description of conflicting fields, safe to show without profile values."""
+
+
 class Record(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True, hide_input_in_errors=True)
 
@@ -50,6 +54,9 @@ class Record(BaseModel):
             raise ValueError(f"{name}: missing or unreadable") from exc
         except ValidationError as exc:
             error = exc.errors(include_input=False)[0]
+            cause = error.get("ctx", {}).get("error")
+            if isinstance(cause, _LimitConflictError):
+                raise ValueError(f"{name}: {cause}") from exc
             path = ".".join([name, *map(str, error["loc"])])
             reason = "missing" if error["type"] == "missing" else "invalid"
             raise ValueError(f"{path}: {reason}") from exc
@@ -136,8 +143,10 @@ class Profile(Record):
 
     @model_validator(mode="after")
     def check_limits(self) -> Self:
-        require(self.apiMaxConcurrentCalls <= self.maxConcurrentCalls, "apiMaxConcurrentCalls")
-        require(self.apiMinPauseSeconds <= self.apiMaxPauseSeconds, "apiMaxPauseSeconds")
+        if self.apiMaxConcurrentCalls > self.maxConcurrentCalls:
+            raise _LimitConflictError("apiMaxConcurrentCalls must not exceed maxConcurrentCalls")
+        if self.apiMinPauseSeconds > self.apiMaxPauseSeconds:
+            raise _LimitConflictError("apiMinPauseSeconds must not exceed apiMaxPauseSeconds")
         return self
 
 

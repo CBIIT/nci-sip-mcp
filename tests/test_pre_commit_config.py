@@ -272,18 +272,19 @@ class PullRequestCheckTest(unittest.TestCase):
 
     def test_selected_aws_checks_run_on_pr_and_dispatch_outside_main_release_ci(self):
         jobs = workflow_yaml(CI.read_text())["jobs"]
-        selection = {
-            "needs": ["changes"],
-            "if": "github.event_name != 'push' && needs.changes.outputs.aws != 'false'",
-        }
         self.assertEqual(
             jobs.get("aws-audit"),
-            selection | {"uses": "$/.github/workflows/aws-audit.yml"},
+            {
+                "needs": ["changes"],
+                "if": "github.event_name != 'push' && needs.changes.outputs.aws != 'false'",
+                "uses": "$/.github/workflows/aws-audit.yml",
+            },
         )
         self.assertEqual(
             jobs.get("aws-test"),
-            selection
-            | {
+            {
+                "needs": ["changes"],
+                "if": "github.event_name != 'push' && needs.changes.outputs.aws_test != 'false'",
                 "name": "AWS offline tests",
                 "runs-on": "ubuntu-24.04",
                 "timeout-minutes": 10,

@@ -428,6 +428,8 @@ Every start refreshes its timeout after taking the group lock. Controlled provid
 `TransportStart.timeout_seconds` inside the admitted operation, not the earlier setup
 timeout passed to `exchange`. Direct and controlled HTTP start the pause at the headers,
 before any body read. `on_start.on_headers` reports the status and first `Retry-After`.
+If a controlled body read fails after an overload, `HttpClient._exchange` uses the
+captured status, advice and retry time rather than treating it as a new connection failure.
 Only providers without that notice start the pause on return of the buffered `Exchange`.
 Only 429, 503 and 504 can start or extend a pause. The latest expiry wins, regardless
 of request order. No success can shorten a pause. See
