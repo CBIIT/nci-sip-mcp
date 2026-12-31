@@ -138,6 +138,22 @@ class PreflightTest(unittest.TestCase):
         )
         self.check("profile.evsStartsPerSecond: missing")
 
+    def test_check_names_both_profile_limits_that_conflict(self):
+        for field, value, message in (
+            (
+                "maxConcurrentCalls",
+                7,
+                "profile: apiMaxConcurrentCalls must not exceed maxConcurrentCalls",
+            ),
+            (
+                "apiMaxPauseSeconds",
+                1,
+                "profile: apiMinPauseSeconds must not exceed apiMaxPauseSeconds",
+            ),
+        ):
+            with self.subTest(field=field):
+                self.reject("profile", field, value, message)
+
     def test_preflight_accepts_only_in_range_profile_limits(self):
         example = json.loads((self.folder / "profile.json").read_bytes())
         for field, low, high, other in (
