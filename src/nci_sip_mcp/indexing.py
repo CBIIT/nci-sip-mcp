@@ -41,7 +41,7 @@ from .index_errors import (
 )
 from .models import NcitConcept
 from .release import ReleaseContext
-from .validation import NCIT_CODE_RE
+from .validation import NCIT_CODE_RE, release_value
 
 logger = logging.getLogger(__name__)
 
@@ -141,13 +141,18 @@ def archive_build(
     with archive:
         declared = release_archive.header(archive)
         if declared.version != release:
+            served = release_value(declared.version)
+            details = (
+                {"requested": release, "served": [served], "source": "evs"}
+                if served is not None
+                else {"requested": release, "withheld": ["served"], "source": "evs"}
+            )
             raise PlatformError(
                 "release_mismatch",
                 f"The archive requested as NCIt release {release} declares release "
                 f"{declared.version}, which does not match. Nothing was imported and the working "
                 "index is unchanged.",
-                requested=release,
-                declared=declared.version,
+                **details,
             )
         identity = SourceRelease("ncit", release, declared.date)
         deprecated = [0]
@@ -177,6 +182,7 @@ def _archive_client(context: Context) -> HttpClient:
         retry_backoff_seconds=0,
         max_response_bytes=release_archive.MAX_ARCHIVE_BYTES,
         size_bound="MAX_ARCHIVE_BYTES",
+        request_policy=context.evs.http.request_policy,
     )
 
 

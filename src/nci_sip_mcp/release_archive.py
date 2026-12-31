@@ -19,6 +19,7 @@ from xml.etree import ElementTree
 
 from .errors import PlatformError
 from .http_client import HttpClient
+from .validation import NCIT_CODE_FORM
 
 ARCHIVE_NAME = "Thesaurus.OWL.zip"
 MEMBER_NAME = "Thesaurus.owl"
@@ -51,6 +52,8 @@ _MONTHS = (
     "December",
 )
 _PROLOG_BYTES = 65536
+_XML_PROLOG_PREFIX = re.compile(rb"(?:[ \t\r\n]|<!--.*?-->|<\?.*?\?>)*", re.DOTALL)
+_XML_ROOT = re.compile(rb"<[A-Za-z_\x80-\xff]")
 # Properties that the record keeps under names of its own; every other literal is a property.
 _SYNONYMS = {"P90": None, "P107": "Display_Name"}
 _DEFINITIONS = {"P97": "DEFINITION", "P325": "ALT_DEFINITION"}
@@ -122,12 +125,23 @@ def _verify_zip(archive: IO[bytes], release: str, url: str) -> None:
                 raise _not_published(release, url, f"the archive does not hold {MEMBER_NAME} alone")
             member = opened.getinfo(MEMBER_NAME)
             if member.file_size > MAX_MEMBER_BYTES:
-                raise _not_published(
-                    release, url, f"{MEMBER_NAME} exceeds {MAX_MEMBER_BYTES} bytes"
+                raise PlatformError(
+                    "bound_exceeded",
+                    f"{MEMBER_NAME} exceeds the {MAX_MEMBER_BYTES}-byte limit "
+                    f"({member.file_size} bytes); check the EVS release archive. Nothing was "
+                    "imported and the working index is unchanged.",
+                    bound="MAX_MEMBER_BYTES",
+                    limit=MAX_MEMBER_BYTES,
+                    reached=member.file_size,
                 )
-            with opened.open(member) as stream:
-                while stream.read(_CHUNK):
-                    pass
+            try:
+                with opened.open(member) as stream:
+                    while stream.read(_CHUNK):
+                        pass
+            except RuntimeError:
+                raise _unreadable(
+                    f"{MEMBER_NAME} is encrypted or uses unsupported ZIP compression"
+                ) from None
     except zipfile.BadZipFile, KeyError, EOFError, zlib.error:
         raise _not_published(release, url, "the reply is not a complete ZIP archive") from None
 
@@ -140,9 +154,18 @@ class Header:
 
 def header(archive: IO[bytes]) -> Header:
     """The release that the file declares, read before any record."""
-    for event, node in _events(archive, ("end",)):
-        if event == "end" and node.tag == f"{_OWL}Ontology":
+    depth = 0
+    root: ElementTree.Element | None = None
+    for event, node in _events(archive, ("start", "end")):
+        if event == "start":
+            root = root if root is not None else node
+            depth += 1
+            continue
+        if node.tag == f"{_OWL}Ontology":
             return Header(node.findtext(f"{_OWL}versionInfo", ""), _iso_date(node))
+        depth -= 1
+        if depth == 1 and root is not None:
+            root.remove(node)
     raise _unreadable("it declares no ontology header")
 
 
@@ -183,8 +206,9 @@ def _events(
 
 
 def _refuse_document_type(start: bytes) -> None:
-    root = re.search(rb"<[A-Za-z]", start)
-    if root is None or b"<!DOCTYPE" in start[: root.start()]:
+    offset = 3 if start.startswith(b"\xef\xbb\xbf") else 0
+    prefix = _XML_PROLOG_PREFIX.match(start, offset)
+    if prefix is None or _XML_ROOT.match(start, prefix.end()) is None:
         raise _unreadable(f"{MEMBER_NAME} declares a document type or has no root element")
 
 
@@ -250,6 +274,8 @@ class _Reader:
             yield pending.finished()
 
     def _declare(self, node: ElementTree.Element) -> None:
+        if self.pending is not None or self.done:
+            raise _unreadable("an annotation property declaration follows a class")
         code, name = node.findtext(f"{_NCIT}NHC0"), node.findtext(f"{_NCIT}P108")
         if code and name:
             self.names[code] = name
@@ -260,6 +286,8 @@ class _Reader:
             _annotate(self.pending, node)
         elif source in self.done:
             raise _unreadable(f"an axiom of concept {source} does not follow it")
+        elif re.fullmatch(NCIT_CODE_FORM, source):
+            raise _unreadable(f"an axiom of concept {source} precedes its class")
 
 
 def _resource(node: ElementTree.Element, name: str) -> str:

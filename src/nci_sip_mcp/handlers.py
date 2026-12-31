@@ -441,6 +441,8 @@ def index_build(
     ZIP, or a file that declares another release, is refused. `sha256`, when given, must equal the
     archive's SHA-256 in lowercase hexadecimal; the digest is always recorded in the result and in
     the provenance of each concept, beside the archive and member.
+    Because the controlled transport does not support streaming archive bodies, the build is
+    refused before a network request whenever a caller request policy is active.
     `deprecatedWithoutRetiredStatus` counts the concepts
     the file marks deprecated that stay active, having no Retired_Concept status.
     """
