@@ -813,6 +813,25 @@ class ClientBoundaryTest(ServerTestCase):
         )
         self.assertEqual(len(server.seen), 1)
 
+    def test_download_sink_failure_propagates_the_original_local_oserror(self):
+        """Given a sink raising OSError, then download propagates it unchanged."""
+        server = self.serve(Reply(body=b"archive", headers={"Content-Type": "application/zip"}))
+        client = self.client(server, max_attempts=1)
+        failure = OSError("local archive sink is unavailable")
+        test_case = self
+
+        class FailedSink:
+            def write(self, _chunk):
+                test_case.assertEqual([path for path, _ in server.seen], ["/archive.zip"])
+                raise failure
+
+        with self.assertRaises(OSError) as raised:
+            client.download("/archive.zip", FailedSink(), limit=100)
+
+        self.assertEqual(len(server.seen), 1)
+        self.assertIs(raised.exception, failure)
+        self.assertNotIsInstance(raised.exception, UpstreamUnavailableError)
+
 
 class CredentialRedactionTest(unittest.TestCase):
     def test_request_diagnostic_hashes_the_redacted_url(self):

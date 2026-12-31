@@ -18,6 +18,8 @@ from fakes import Handler, MCPSessionTestCase, Reply, concept, terminology_row
 from nci_sip_mcp.cli import main
 from nci_sip_mcp.config import Settings
 from nci_sip_mcp.context import Context
+from nci_sip_mcp.http_client import RequestPolicyError
+from nci_sip_mcp.request_policy import using_request_policy
 
 RELEASE = "26.09d"
 DATE = "2026-09-28"
@@ -57,11 +59,59 @@ def corrupted(archive):
     return bytes(data)
 
 
+def encrypted(archive):
+    data = bytearray(archive)
+    local = data.index(b"PK\x03\x04")
+    central = data.index(b"PK\x01\x02")
+    data[local + 6] |= 1
+    data[central + 8] |= 1
+    return bytes(data)
+
+
+def unsupported_compression(archive):
+    data = bytearray(archive)
+    local = data.index(b"PK\x03\x04")
+    central = data.index(b"PK\x01\x02")
+    data[local + 8 : local + 10] = (99).to_bytes(2, "little")
+    data[central + 10 : central + 12] = (99).to_bytes(2, "little")
+    return bytes(data)
+
+
 def misordered(owl):
     """The first axiom of C104597 moved after the last class, away from its own class."""
     start = owl.index(b"    <owl:Axiom>")
     end = owl.index(b"</owl:Axiom>", start) + len(b"</owl:Axiom>\n")
     return owl[:start] + owl[end:].replace(b"</rdf:RDF>", owl[start:end] + b"</rdf:RDF>")
+
+
+def axiom_before_class(owl):
+    start = owl.index(b"    <owl:Axiom>")
+    end = owl.index(b"</owl:Axiom>", start) + len(b"</owl:Axiom>\n")
+    axiom = owl[start:end]
+    without_axiom = owl[:start] + owl[end:]
+    insertion = without_axiom.index(b"    <owl:Class")
+    return without_axiom[:insertion] + axiom + without_axiom[insertion:]
+
+
+def late_property(owl):
+    start = owl.index(
+        b'    <owl:AnnotationProperty rdf:about="'
+        b"http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#P108"
+        b'">'
+    )
+    end = owl.index(b"</owl:AnnotationProperty>", start) + len(b"</owl:AnnotationProperty>\n")
+    declaration = owl[start:end]
+    without_declaration = owl[:start] + owl[end:]
+    return without_declaration.replace(b"</rdf:RDF>", declaration + b"</rdf:RDF>")
+
+
+class DenyArchiveRequest:
+    def __init__(self):
+        self.urls = []
+
+    def request(self, request):
+        self.urls.append(request.full_url)
+        raise RequestPolicyError("authorization")
 
 
 def duplicated(owl):
@@ -80,6 +130,14 @@ class MirrorHandler(Handler):
         self.write_reply(self.server.replies.get(path, HTML))
 
 
+class MirrorServer(HTTPServer):
+    @override
+    def get_request(self):
+        connection, address = super().get_request()
+        self.connections.append(address)
+        return connection, address
+
+
 class ReleaseArchiveTest(MCPSessionTestCase):
     def setUp(self):
         super().setUp()
@@ -87,7 +145,8 @@ class ReleaseArchiveTest(MCPSessionTestCase):
         self.working = activate_sample(self.index, [concept("C3262", "Working index")]).build_id
         self.owl = FIXTURE.read_bytes()
         self.archive = zip_owl(self.owl)
-        self.mirror = self.enterContext(HTTPServer(("127.0.0.1", 0), MirrorHandler))
+        self.mirror = self.enterContext(MirrorServer(("127.0.0.1", 0), MirrorHandler))
+        self.mirror.connections = []
         self.mirror.requests = []
         self.mirror.replies = {archive_path(RELEASE): Reply(body=self.archive, headers=ZIP)}
         thread = threading.Thread(target=self.mirror.serve_forever, kwargs={"poll_interval": 0.01})
@@ -185,6 +244,30 @@ class ReleaseArchiveTest(MCPSessionTestCase):
             f"mirror at {self.mirror.server_address!r}",
         )
 
+    def test_archive_build_with_an_unmatched_evaluation_set_stays_inactive(self):
+        """Given a missing expected concept, then archive build fails and stays inactive."""
+        with patch(
+            "nci_sip_mcp.indexing.production_set",
+            return_value=judged("C999999", "Absent target", release=RELEASE),
+        ):
+            status, body, stderr = self.build()
+
+        self.assertEqual(status, 1, (body, stderr))
+        self.assertEqual(body["error"]["code"], "internal_error", body)
+        self.assertIn("did not pass its evaluation", body["error"]["message"])
+        builds = self.builds()
+        candidate_ids = set(builds) - {self.working}
+        (candidate,) = candidate_ids
+        self.assertIn(candidate, body["error"]["message"])
+        self.assertFalse(builds[candidate])
+
+        activation_status, activation, activation_stderr = self.cli("index-activate", candidate)
+
+        self.assertEqual(activation_status, 1, (activation, activation_stderr))
+        self.assertEqual(activation["error"]["code"], "internal_error", activation)
+        self.assertIn("not passed an evaluation", activation["error"]["message"])
+        self.assertEqual(self.builds(), {self.working: True, candidate: False})
+
     def test_html_or_invalid_zip_is_not_a_release_and_does_not_write_a_build(self):
         for requested, reply in (
             ("26.08d", None),
@@ -200,7 +283,61 @@ class ReleaseArchiveTest(MCPSessionTestCase):
                 self.assertIn(requested, message)
                 self.assertRegex(message.lower(), r"not .*under that name")
 
+    def test_a_body_shorter_than_its_declared_length_is_an_incomplete_download(self):
+        """Given a short response body, when its length is declared, then import is refused."""
+        self.mirror.replies[archive_path(RELEASE)] = Reply(
+            body=self.archive[:-1], headers=ZIP, declared_length=len(self.archive)
+        )
+
+        error = self.refused()
+
+        self.assertEqual(error["code"], "upstream_unavailable", error)
+
+    def test_a_denying_request_policy_prevents_any_archive_connection(self):
+        """Given a denying policy, when requested, then no socket reaches the archive mirror."""
+        policy = DenyArchiveRequest()
+        with using_request_policy(policy):
+            self.settings = Settings.from_env()
+            self.context = Context(self.settings)
+            self.assertIsNotNone(self.context.evs)
+            with patch("nci_sip_mcp.cli.Context", return_value=self.context):
+                status, body, stderr = self.build()
+
+        self.assertEqual(self.mirror.connections, [])
+        self.assertEqual(self.mirror.requests, [])
+        self.assertEqual(
+            policy.urls,
+            [f"http://127.0.0.1:{self.mirror.server_port}{archive_path(RELEASE)}"],
+        )
+        self.assertEqual(status, 1, (body, stderr))
+        self.assertEqual(body["error"]["code"], "upstream_unavailable", body)
+        (only_build,) = self.index.list_builds()
+        self.assertEqual(only_build.manifest.build_id, self.working)
+
+    def test_a_lazy_archive_client_preserves_the_context_clients_captured_policy(self):
+        """Given a captured denial, when fetched later, then the lazy archive client blocks I/O."""
+        policy = DenyArchiveRequest()
+        with using_request_policy(policy):
+            self.settings = Settings.from_env()
+            self.context = Context(self.settings)
+            self.assertIsNotNone(self.context.evs)
+
+        with patch("nci_sip_mcp.cli.Context", return_value=self.context):
+            status, body, stderr = self.build()
+
+        self.assertEqual(self.mirror.connections, [])
+        self.assertEqual(self.mirror.requests, [])
+        self.assertEqual(
+            policy.urls,
+            [f"http://127.0.0.1:{self.mirror.server_port}{archive_path(RELEASE)}"],
+        )
+        self.assertEqual(status, 1, (body, stderr))
+        self.assertEqual(body["error"]["code"], "upstream_unavailable", body)
+        (only_build,) = self.index.list_builds()
+        self.assertEqual(only_build.manifest.build_id, self.working)
+
     def test_damaged_or_unsafe_archive_contents_are_refused_before_any_build(self):
+        """Given invalid archive structure or order, then no candidate is stored."""
         owl = self.owl
         unstated = owl.replace(
             b"<owl:annotatedTarget>Emotional Well-Being</owl:annotatedTarget>",
@@ -212,11 +349,19 @@ class ReleaseArchiveTest(MCPSessionTestCase):
             ("corrupt member", corrupted(self.archive), None, "not_found", "not a complete ZIP"),
             ("other member", zip_owl(owl, "Other.owl"), None, "not_found", "alone"),
             ("extra member", zip_owl(owl, MEMBER, "Other.owl"), None, "not_found", "alone"),
-            ("member bound", self.archive, "MAX_MEMBER_BYTES", "not_found", "exceeds 100 bytes"),
+            ("member bound", self.archive, "MAX_MEMBER_BYTES", "bound_exceeded", "100"),
             ("archive bound", self.archive, "MAX_ARCHIVE_BYTES", "bound_exceeded", "100"),
             ("document type", zip_owl(doctype), None, "upstream_unavailable", "document type"),
             ("twice", zip_owl(duplicated(owl)), None, "upstream_unavailable", "C40704 appears"),
             ("axiom order", zip_owl(misordered(owl)), None, "upstream_unavailable", "follow"),
+            (
+                "axiom before class",
+                zip_owl(axiom_before_class(owl)),
+                None,
+                "upstream_unavailable",
+                "",
+            ),
+            ("late property", zip_owl(late_property(owl)), None, "upstream_unavailable", ""),
             ("unstated", zip_owl(unstated), None, "upstream_unavailable", "does not state"),
         )
         for name, archive, bound, code, reason in cases:
@@ -225,15 +370,70 @@ class ReleaseArchiveTest(MCPSessionTestCase):
                 self.mirror.replies[archive_path(RELEASE)] = Reply(body=archive, headers=ZIP)
                 error = self.refused()
                 self.assertEqual(error["code"], code, error)
-                self.assertIn(reason, error["message"])
+                if reason:
+                    self.assertIn(reason, error["message"])
+                if name == "member bound":
+                    self.assertEqual(
+                        error["details"],
+                        {
+                            "bound": "MAX_MEMBER_BYTES",
+                            "limit": 100,
+                            "reached": len(self.owl),
+                        },
+                    )
+
+    def test_doctype_is_not_hidden_by_tag_like_comment_or_pi_prefixes(self):
+        """Given `<fake` in a comment or PI, when DOCTYPE follows, then it is refused."""
+        doctype = b'<!DOCTYPE rdf:RDF [<!ENTITY a "a">]>\n'
+        for label, prefix in (
+            ("comment", b"<!-- <fake -->\n"),
+            ("processing instruction", b"<?before-root <fake?>\n"),
+        ):
+            with self.subTest(prefix=label):
+                owl = self.owl.replace(b"<rdf:RDF", prefix + doctype + b"<rdf:RDF", 1)
+                self.mirror.replies[archive_path(RELEASE)] = Reply(body=zip_owl(owl), headers=ZIP)
+
+                error = self.refused()
+
+                self.assertEqual(error["code"], "upstream_unavailable", error)
+                self.assertIn("document type", error["message"])
+
+    def test_a_root_beyond_the_xml_header_scan_limit_is_refused(self):
+        """Given a long preamble, then a root beyond the scan limit is refused."""
+        preamble = b"<!--" + b"x" * (2 * 1024 * 1024) + b"-->\n"
+        owl = self.owl.replace(b"<rdf:RDF", preamble + b"<rdf:RDF", 1)
+        self.mirror.replies[archive_path(RELEASE)] = Reply(body=zip_owl(owl), headers=ZIP)
+
+        error = self.refused()
+
+        self.assertEqual(error["code"], "upstream_unavailable", error)
+
+    def test_encrypted_and_unsupported_zip_members_are_structured_refusals(self):
+        """Given undecodable ZIP methods, when imported, then each failure is structured."""
+        for label, archive in (
+            ("encrypted", encrypted(self.archive)),
+            ("unsupported compression", unsupported_compression(self.archive)),
+        ):
+            with self.subTest(label=label):
+                self.mirror.replies[archive_path(RELEASE)] = Reply(body=archive, headers=ZIP)
+
+                error = self.refused()
+
+                self.assertEqual(error["code"], "upstream_unavailable", error)
 
     def test_archive_cannot_claim_to_be_a_different_release(self):
+        """Given another release is declared, then mismatch has served/source details."""
         requested = "26.12d"
         self.mirror.replies[archive_path(requested)] = Reply(body=self.archive, headers=ZIP)
-        message = self.assert_rejected(release=requested)
-        self.assertIn(requested, message)
-        self.assertIn(RELEASE, message)
-        self.assertRegex(message.lower(), r"mismatch|does not match|declares?")
+        status, body, stderr = self.build(release=requested)
+        self.assertEqual(status, 1, (body, stderr))
+        error = body["error"]
+        self.assertEqual(error["code"], "release_mismatch", error)
+        self.assertEqual(
+            error["details"],
+            {"requested": requested, "served": [RELEASE], "source": "evs"},
+        )
+        self.assertIn(RELEASE, error["message"])
 
     def test_archive_digest_is_recorded_without_an_expected_value(self):
         result = self.built()
@@ -259,6 +459,87 @@ class ReleaseArchiveTest(MCPSessionTestCase):
         self.assertEqual(
             (error["code"], error["details"]["parameter"]), ("invalid_request", MIRROR_SETTING)
         )
+
+    def test_fixture_mode_without_a_mirror_is_refused_without_network(self):
+        """Given fixture mode without a mirror, then no live fallback is attempted."""
+        environment = {
+            "NCI_SIP_UPSTREAM_MODE": "fixture",
+            "NCI_SIP_DATA_DIR": str(self.settings.data_dir),
+            "NCI_SIP_EVS_BASE_URL": "http://127.0.0.1:9/evs",
+            "NCI_SIP_EVS_FHIR_BASE_URL": "http://127.0.0.1:9/fhir",
+            "NCI_SIP_CADSR_BASE_URL": "http://127.0.0.1:9/cadsr",
+            "NCI_SIP_CADSR_FTP_URL": "http://127.0.0.1:9/cadsr-ftp",
+            "NCI_SIP_SSIS_SPARQL_URL": "http://127.0.0.1:9/ssis",
+            "NCI_SIP_EVS_MAX_ATTEMPTS": "1",
+            "no_proxy": "*",
+        }
+        attempts = []
+        original_builds = self.index.list_builds()
+
+        def block_network(address, *args, **kwargs):
+            attempts.append(address)
+            raise OSError("network disabled in this test")
+
+        with (
+            patch.dict(os.environ, environment, clear=True),
+            patch("socket.create_connection", side_effect=block_network),
+        ):
+            status, body, stderr = self.build()
+
+        self.assertEqual(status, 1, (body, stderr))
+        self.assertEqual(
+            (body["error"]["code"], body["error"]["details"]["parameter"]),
+            ("invalid_request", MIRROR_SETTING),
+        )
+        self.assertEqual(attempts, [])
+        self.assertEqual(self.mirror.connections, [])
+        self.assertEqual(self.index.list_builds(), original_builds)
+
+    def test_live_mode_without_a_mirror_uses_the_live_archive_default(self):
+        """Given live mode without a mirror, then the live archive URL is used."""
+        environment = {
+            "NCI_SIP_UPSTREAM_MODE": "live",
+            "NCI_SIP_DATA_DIR": str(self.settings.data_dir),
+            "NCI_SIP_EVS_MAX_ATTEMPTS": "1",
+            "no_proxy": "*",
+        }
+        attempts = []
+        original_builds = self.index.list_builds()
+
+        def block_network(address, *args, **kwargs):
+            attempts.append(address)
+            raise OSError("network disabled in this test")
+
+        with (
+            patch.dict(os.environ, environment, clear=True),
+            patch("socket.create_connection", side_effect=block_network),
+        ):
+            status, body, stderr = self.build()
+
+        self.assertEqual(status, 1, (body, stderr))
+        self.assertEqual(body["error"]["code"], "upstream_unavailable", body)
+        self.assertEqual(len(attempts), 1)
+        host, port = attempts[0]
+        self.assertTrue(host.endswith("nci.nih.gov"), host)
+        self.assertEqual(port, 443)
+        self.assertEqual(self.mirror.connections, [])
+        self.assertEqual(self.index.list_builds(), original_builds)
+
+    def test_missing_or_malformed_release_and_malformed_digest_are_refused_before_download(self):
+        """Given invalid release or digest pins, then validation fails before mirror I/O."""
+        original_builds = self.index.list_builds()
+        for arguments, parameter in (
+            (("index-build",), "release"),
+            (("index-build", "--release", "invalid"), "release"),
+            (("index-build", "--release", RELEASE, "--sha256", "not-a-digest"), "sha256"),
+        ):
+            with self.subTest(arguments=arguments):
+                status, body, stderr = self.cli(*arguments)
+                self.assertEqual(status, 1, (body, stderr))
+                self.assertEqual(self.mirror.requests, [])
+                self.assertEqual(self.index.list_builds(), original_builds)
+                self.assertEqual(body["error"]["code"], "invalid_request", body)
+                self.assertEqual(body["error"]["details"]["parameter"], parameter)
 
     def test_raw_read_preserves_file_evidence_and_names_its_origin(self):
         self.succeeded("index-activate", self.built()["buildId"])
