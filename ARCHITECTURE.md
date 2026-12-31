@@ -924,7 +924,8 @@ verifies that concept, not the link to it.
 
 ### Public concept batches
 
-`get_concepts` makes one nonempty batch request, deduplicating codes on the wire and
+`get_concepts` rejects embedded commas before release selection because EVS splits the
+decoded list on commas. It makes one nonempty batch request, deduplicating codes on the wire and
 reconciling the unordered reply by code. Both output lists retain input order and duplicate
 occurrences. Unsolicited or duplicate upstream identities fail closed. Empty input makes no
 request; response-size failure returns `bound_exceeded` with `NCI_SIP_EVS_MAX_RESPONSE_BYTES`, never a partial batch.

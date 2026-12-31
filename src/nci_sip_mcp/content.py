@@ -389,7 +389,7 @@ def get_concepts(
         list[str],
         Described(
             'Codes of the concepts to fetch, for example ["C3262", "C2991"]; at most 650. '
-            "Results keep this order.",
+            "A code cannot contain a comma. Results keep this order.",
             max_items=650,
         ),
     ],
@@ -443,7 +443,12 @@ def _empty_provenance(release: ReleaseContext) -> dict[str, Any]:
 def _batch_codes(codes: list[str], terminology: str) -> list[str]:
     if len(codes) > HARD_MAX_BATCH_CODES:
         raise InputValidationError(f"codes accepts at most {HARD_MAX_BATCH_CODES} entries", "codes")
-    return [validate_concept_code(code, terminology) for code in codes]
+    requested = [validate_concept_code(code, terminology) for code in codes]
+    if any("," in code for code in requested):
+        raise InputValidationError(
+            "Batch codes cannot contain commas; use get_concept instead", "codes"
+        )
+    return requested
 
 
 def _batch_target(
