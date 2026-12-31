@@ -268,6 +268,13 @@ class ReleaseArchiveTest(MCPSessionTestCase):
         self.assertIn("not passed an evaluation", activation["error"]["message"])
         self.assertEqual(self.builds(), {self.working: True, candidate: False})
 
+    def test_axiom_for_leftover_description_without_a_class_is_ignored(self):
+        """Given a description and axiom without a class, then they add no concept."""
+        build = self.built()
+
+        self.assertEqual(build["manifest"]["concepts"], 7)
+        self.assertEqual(self.builds(), {self.working: True, build["buildId"]: False})
+
     def test_html_or_invalid_zip_is_not_a_release_and_does_not_write_a_build(self):
         for requested, reply in (
             ("26.08d", None),
