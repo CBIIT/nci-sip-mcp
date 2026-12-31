@@ -51,8 +51,8 @@ from urllib.request import (
 )
 
 from . import bounds
-from .api_starts import MAX_CONCURRENT_API_CALLS, MIN_API_PAUSE_SECONDS, ApiStarts
-from .audit import emit, hashed, requested
+from .api_starts import ApiStarts
+from .audit import compact, emit, hashed, requested
 from .bounds import (
     MAX_REPLAYABLE_ATTEMPTS,
     ApiWaitLimitError,
@@ -154,6 +154,7 @@ class _Transient(Exception):  # noqa: N818 - control flow inside this module, ne
         status: int | None = None,
         retry_after: str | None = None,
         retryable: bool = True,
+        retry_at: float = 0.0,
         unresolved: bool = False,
     ) -> None:
         super().__init__(message)
@@ -163,6 +164,7 @@ class _Transient(Exception):  # noqa: N818 - control flow inside this module, ne
         self.status = status
         self.retry_after = retry_after
         self.retryable = retryable
+        self.retry_at = retry_at
 
     def http_details(self, redact: Callable[[str], str]) -> dict[str, Any]:
         if self.status is None:
@@ -187,6 +189,7 @@ class _Attempt:
     entered: bool = False
     refused_before_entry: bool = False
     retryable: bool = True
+    retry_at: float = 0.0
     overload: tuple[int, str | None] | None = field(default=None, repr=False)
     wait_seconds: float = 0.0
     timeout: float = 0.0
@@ -436,9 +439,9 @@ def _retry_after_seconds(value: str | None) -> float | None:
     return max(0.0, (when - datetime.now(UTC)).total_seconds() + int(":60" in value))
 
 
-def _overload_retry_limit() -> float:
+def _overload_retry_limit(starts: ApiStarts) -> float:
     # Deadline-free operators hold no MCP slot and can use the ordinary retry cap.
-    return MIN_API_PAUSE_SECONDS if current_deadline() else MAX_RETRY_DELAY_SECONDS
+    return starts.limits.min_pause if current_deadline() else MAX_RETRY_DELAY_SECONDS
 
 
 def _check_retry_deadline(
@@ -453,12 +456,18 @@ def _check_retry_deadline(
             raise overload
 
 
+def _echoed_advice(raw: str, seconds: float, redact: Callable[[str], str]) -> bool:
+    # Numeric conversion can recreate a credential. Audit redacts strings, not numbers.
+    rendered = compact(seconds)
+    return redact(raw) != raw or redact(rendered) != rendered
+
+
 def _retry_after_detail(value: str | None, redact: Callable[[str], str]) -> str | None:
-    if not value or redact(value) != value:
+    if not value:
         return None
     if value.isascii() and value.isdecimal():
-        return value
-    return value if _http_date(value) is not None else None
+        return None if _echoed_advice(value, float(value), redact) else value
+    return value if redact(value) == value and _http_date(value) is not None else None
 
 
 def _timed_out(failure: Exception) -> bool:
@@ -689,11 +698,21 @@ class HttpClient:
             advice = _retry_after_seconds(retry_after) or 0.0
             attempt.overload = status, retry_after
             # Never derive another client's countdown from an echoed credential.
-            raw = retry_after or ""
-            safe = math.isfinite(advice) and self._redact(raw) == raw
-            limit = _overload_retry_limit() if safe else MIN_API_PAUSE_SECONDS
-            attempt.retryable = advice <= limit
-            self.starts.overload(advice if safe else None)
+            if not math.isfinite(advice) or _echoed_advice(retry_after or "", advice, self._redact):
+                attempt.retryable = advice <= self.starts.limits.min_pause
+                advice = 0.0
+            else:
+                attempt.retryable = advice <= _overload_retry_limit(self.starts)
+            attempt.retry_at = self.starts.overload(advice)
+            if advice > self.starts.limits.max_pause:
+                emit(
+                    logger,
+                    logging.WARNING,
+                    "api_pause_capped",
+                    surface=self.surface,
+                    requestedSeconds=advice,
+                    appliedSeconds=self.starts.limits.max_pause,
+                )
 
     def _status_failure(
         self,
@@ -709,7 +728,11 @@ class HttpClient:
         message = self._redact(f"{self.label} request failed for {path}: {reason}")
         if status == HTTPStatus.TOO_MANY_REQUESTS or status >= HTTPStatus.INTERNAL_SERVER_ERROR:
             return _Transient(
-                message, status=status, retry_after=retry_after, retryable=attempt.retryable
+                message,
+                status=status,
+                retry_after=retry_after,
+                retryable=attempt.retryable,
+                retry_at=attempt.retry_at,
             )
         return UpstreamRejectedError(
             message,
@@ -923,8 +946,8 @@ class HttpClient:
                 "bound_exceeded",
                 f"Too many concurrent calls to {self.label}. Retry later.",
                 bound="concurrent_api_calls",
-                limit=MAX_CONCURRENT_API_CALLS,
-                reached=MAX_CONCURRENT_API_CALLS,
+                limit=self.starts.limits.max_calls,
+                reached=self.starts.limits.max_calls,
             )
         try:
             yield
@@ -962,7 +985,8 @@ class HttpClient:
         with self.starts.lock:
             pause = self.starts.pause()
         if failure.status in _OVERLOAD:
-            limit, named = _overload_retry_limit(), pause
+            limit = _overload_retry_limit(self.starts)
+            named = max(pause, failure.retry_at - bounds.monotonic())
         elif pause:
             raise self._overload_error(pause)
         else:

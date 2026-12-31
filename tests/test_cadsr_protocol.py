@@ -968,7 +968,12 @@ class CaDSRAdapterBoundaryTest(ServerFixture):
         self.state = registry_state(
             "1901-02-03T04:05", source_distribution="releasedCDEsXML-OD.zip"
         )
-        client = SimpleNamespace(resolve_registry_release=lambda: self.state)
+        client = SimpleNamespace(
+            http=self.context.cadsr.http,
+            match_http=self.context.cadsr.match_http,
+            export_http=self.context.cadsr.export_http,
+            resolve_registry_release=lambda: self.state,
+        )
         return Context(
             self.settings,
             cadsr=client,

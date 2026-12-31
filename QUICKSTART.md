@@ -283,7 +283,7 @@ A leading `~` is expanded, and an empty value is rejected. The other settings:
 | `NCI_SIP_SSIS_STARTS_PER_SECOND` | unset | Positive integer share for Shared SI SPARQL; required for governed HTTP |
 | `NCI_SIP_CALL_DEADLINE_SECONDS` | `50` | Shared elapsed-time budget per call, including release discovery, retries and workflow hops; finite and positive, no disable switch. Index operator commands are outside this deadline. Semantic and hybrid searches run one at a time in a server process; the wait counts against this budget, and a search that ends after it is an error. DNS resolution is bounded only by the operating system, and connection setup may take one per-request timeout for each address of the host name: this is not a hard real-time cutoff |
 | `NCI_SIP_EVS_MAX_ATTEMPTS` | `2` | Total attempts per EVS REST or FHIR GET. `1` means no retry. Values `3`–`10` are accepted with an `evs_retry_attempts_capped` startup warning and an effective limit of two. Snapshots show requested `evs_max_attempts` and derived `evs_effective_max_attempts`; retry diagnostics show `requestedMaxAttempts` and effective `maxAttempts` |
-| `NCI_SIP_EVS_RETRY_BACKOFF_SECONDS` | `0.25` | Retry backoff base, jittered between half and all of it. The ordinary retry wait is capped at 60 seconds. For overload with a call deadline the maximum retry wait is two seconds. If a valid `Retry-After` exceeds the applicable cap or the wait cannot fit the call deadline, no retry is sent |
+| `NCI_SIP_EVS_RETRY_BACKOFF_SECONDS` | `0.25` | Retry backoff base, jittered between half and all of it. The ordinary retry wait is capped at 60 seconds. For overload with a call deadline the maximum retry wait is the configured minimum pause (default 2 seconds). If a valid `Retry-After` exceeds the applicable cap or the wait cannot fit the call deadline, no retry is sent |
 | `NCI_SIP_EVS_MAX_RESPONSE_BYTES` | `10485760` | Maximum accepted EVS REST or FHIR response, up to 1 GiB; also the most content `get_concepts` returns when codes repeat |
 | `NCI_SIP_INDEX_BATCH_SIZE` | `100` | Codes per EVS indexing request |
 | `NCI_SIP_LOG_LEVEL` | `INFO` | Stderr diagnostic level; per-call audit records remain enabled at every level |
@@ -311,6 +311,25 @@ vmMatch POST make one attempt and are never replayed automatically. The terminal
 is retained: an HTTP 504 is not a socket `timeout`. Every entered attempt counts against the
 same call budget ([A6.5](docs/specification.md#a6-audit-context-correlation-and-telemetry)).
 
+### Administrator limits
+
+Use whole numbers. Startup rejects an invalid value or combination and names the setting.
+Omitted settings keep their defaults, including when checking a combination. For example,
+to lower the process cap below 8, also lower the API group cap. All MCP adapters in one
+process must agree on the two process limits. Change limits only with the agreement below.
+
+| Setting | Default | Range (inclusive) | Raising it | Lowering it | Who must agree |
+|---|---|---|---|---|---|
+| `NCI_SIP_API_MAX_CONCURRENT_CALLS` | `8` | 1 to `NCI_SIP_MAX_CONCURRENT_CALLS` | More parallel requests per group; less room for other groups | More `concurrent_api_calls` refusals | Raise: EVS, caDSR and Shared SI teams. Lower: operator |
+| `NCI_SIP_HTTP_MAX_SESSIONS_PER_PRINCIPAL` | `4` | 1–100 | More session memory per verified principal per server | More HTTP 503 responses on open | Operator |
+| `NCI_SIP_MAX_CONCURRENT_CALLS` | `12` | 1–32 | More memory and CPU per process; group caps and rates still apply | More `concurrent_mcp_calls` refusals | Operator |
+| `NCI_SIP_TOOL_STARTS_PER_SECOND` | `290` | 1–10,000 | More local CPU use | More `tool_starts_per_window` refusals; even 207 would refuse supported bursts | Operator; the maintainers of this project below 207 |
+| `NCI_SIP_API_MIN_PAUSE_SECONDS` | `2` | 1–10, at most the maximum pause | Longer pauses after bare 429/503/504 responses and longer eligible retry waits within a call | More load soon after overload | Raise: operator. Lower: affected API teams |
+| `NCI_SIP_API_MAX_PAUSE_SECONDS` | `180` | Minimum pause to 3,600 | The server cuts a longer `Retry-After` to this value for the shared pause. Raising it follows the API's request more closely but refuses callers for longer | More pauses end earlier than the API requested | Raise: operator. Lower: affected API teams |
+
+When the server cuts safe advice, it logs one `api_pause_capped` warning per response with
+`surface`, `requestedSeconds` and `appliedSeconds`. It never logs discarded credential echoes.
+
 **Dividing API rates.** Rates and overload pauses apply per server, not per process.
 Count each independently embedded server, even in the same process. For each API group
 divide the deployment allowance by the most senders that can run at once, rounding down.
@@ -321,19 +340,25 @@ If the share would be zero, reduce simultaneous senders. Never give every copy t
 Governed HTTP needs all three settings before listening. For CLI, stdio and trusted-local
 HTTP an unset rate leaves that group uncapped; configure participating jobs explicitly.
 
-Each configured group starts at its full share. Supplied clients must share one limiter
-at that rate. Every entered attempt counts, even a retry or failed connection. A 429,
-503 or 504 pauses the group as soon as the headers arrive, even if the body read fails.
-The pause lasts two seconds or the advised `Retry-After`, whichever is longer, up to
-180 seconds per response. The latest expiry wins. The server accepts finite ASCII delay
+Each configured group starts at its full share. Supplied clients and contexts must match
+the API concurrency and pause limits even at their defaults. If a rate is set, all clients
+in that group must also share one limiter at that rate. Every entered attempt counts,
+even a retry or failed connection. A 429, 503 or 504 pauses the group as soon as the
+headers arrive, even if the body read fails.
+The pause lasts the configured minimum (default 2 seconds) or the advised `Retry-After`,
+whichever is longer, up to the configured maximum (default 180 seconds) per response.
+The latest expiry wins. The server accepts finite ASCII delay
 seconds or HTTP dates (including leap seconds). Invalid or credential-bearing advice
 cannot extend the shared pause.
 
 During the pause, new calls get `upstream_unavailable` at once. `surface` names the
 service. Wait `retryAfter` seconds before trying again. Only the original request may
-wait for an eligible retry: up to two seconds within its call deadline.
+wait for an eligible retry: up to the minimum pause within its call deadline.
+A shorter deadline is valid; the server skips a retry that cannot fit.
 Without a call deadline, CLI operations such as EVS index builds and sampling can wait
-up to 60 seconds for that retry, within the same attempt limit.
+up to 60 seconds for that retry, within the same attempt limit. The maximum pause caps
+only the group: the original request still waits out the full safe `Retry-After` from
+header arrival or skips the retry.
 Once overload headers arrive, a later rate refusal or deadline expiry reports the
 original HTTP status and any disclosable `Retry-After`, never a partial graph.
 
@@ -342,9 +367,10 @@ to the configured share, regardless of results. With no rate set, a single local
 can retry without a rate limit as soon as the pause ends. Restart loses the window and
 pause. Keep gateway and provider limits in place.
 
-The limit of eight per API group counts upstream requests in flight, including rate
+The configured limit per API group (default 8) counts upstream requests in flight, including rate
 waits and retries, not tool calls. Excess requests get `bound_exceeded` with
-`bound: concurrent_api_calls` immediately. Without a prior overload, a rate wait that
+`bound: concurrent_api_calls` immediately. This refusal and process admission refusals
+report the configured value in `limit`. Without a prior overload, a rate wait that
 cannot fit the deadline gives `bound: deadline`, with `limit` and `reached` in milliseconds.
 None of these refusals returns a partial graph.
 
@@ -376,10 +402,10 @@ cross-domain lookups or workflow tools. A caller policy can narrow the selected 
 further; selecting a profile grants no permission. See [response selection](#select-result-sections-and-pages)
 for choosing details within a call.
 
-Synchronous MCP producers use AnyIO's shared pool of 40 worker tokens per process. Admission
-caps MCP producers at 12 within that pool; it does not add worker tokens. Each worker holds its
-token through upstream waits. `/health` needs no worker token; `/ready` uses the same pool for
-its storage check without taking an MCP slot.
+Synchronous MCP producers hold AnyIO worker tokens through upstream waits. Admission allows
+12 producers by default and at most 32, leaving 8 of the 40 default tokens for `/ready` and
+other server work. This margin is a judgement, not a measurement. `/health` needs no worker
+token; `/ready` uses the same pool for its storage check without taking an MCP slot.
 
 The caDSR lookup, registry, matching, form and code-map tools use upstream APIs.
 Registry discovery reads the export folder's exact distribution row. The folder gives
@@ -451,7 +477,9 @@ inherit it. Unset the variable for normal host/port binding.
 
 ## Limits and reasons
 
-The input and work limits below are published in tool schemas and enforced by the server. Text lengths count Unicode code
+The server enforces these limits. Tool schemas publish bounds on tool input, not
+[administrator limits](#administrator-limits). For those limits the table gives evidence
+for the defaults; change them only with the agreement named above. Text lengths count Unicode code
 points per scalar, including each nested string. Oversized text input is refused with
 `invalid_request` before upstream or index work, never shortened; upstream content is preserved.
 Oversized nested sample/permissible-value lists are also refused before any upstream call,
@@ -460,12 +488,12 @@ never truncated; omitted and empty lists retain their meaning.
 | Limit | Value | Reason / what to reassess before changing it |
 |---|---|---|
 | Outbound starts per API group | Configured share per sliding second | Many calls share one allowance. Count peak senders and remeasure waits and refusals with the provider before changing shares. |
-| Concurrent calls per API group | 8 | Leave four of 12 shared slots for other work when one API is slow. Remeasure occupancy and refusals across services before changing this limit. |
-| API overload pause | 2 s minimum, 180 s maximum per response | Skip two windows. Allow longer provider advice without letting one response block the group indefinitely. Recheck provider recovery times. |
-| Open sessions per verified principal | 4 per server | Governed stateful HTTP only: two clients plus reconnects. Extra openings get HTTP 503. Remeasure concurrent openings and session memory. |
+| Concurrent calls per API group | 8 | At the defaults, leave four of 12 shared slots for other work when one API is slow. Remeasure slot use and refusals across API groups before changing the default. |
+| API overload pause | 2 s minimum, 180 s maximum per response | Skip two windows. Allow longer provider advice without letting one response block the group indefinitely. |
+| Open sessions per verified principal | 4 per server | Governed stateful HTTP only: two clients plus reconnects. Extra openings get HTTP 503. Remeasure concurrent openings and retained session memory before raising the default. |
 | Call deadline (`NCI_SIP_CALL_DEADLINE_SECONDS`) | 50 s default | Leaves headroom below common 60 s client timeouts; weigh client/gateway timeouts before raising it. One stalled body read can overrun by at most the socket timeout chosen at request open: `min(timeout, remaining)`, with `timeout` set by `NCI_SIP_TIMEOUT_SECONDS` or `NCI_SIP_MATCH_TIMEOUT_SECONDS` for matching ([A5.2](docs/specification.md#a5-result-bounding-truncation-and-traversal)) |
-| Tool starts per process | 290 per sliding 1,000 ms | The [fixed-arrival replay](https://github.com/CBIIT/nci-sip-mcp/issues/1383#issuecomment-7929870678) showed that 207 would have refused supported starts. Remeasure fast serial and shared-client bursts before changing the limit. |
-| Concurrent MCP tools and resource reads per process | 12 | Local overload protection through worker exit. Remeasure shared clients, worker lifetimes and readiness before raising it; not a provider quota or a fairness guarantee. |
+| Tool starts per process | 290 per sliding 1,000 ms | The [fixed-arrival replay](https://github.com/CBIIT/nci-sip-mcp/issues/1383#issuecomment-7929870678) showed that 207 would have refused supported starts. Remeasure fast serial starts and shared-client bursts before changing the default. |
+| Concurrent MCP tools and resource reads per process | 12 | Local overload protection through worker exit, not a provider quota or a fairness guarantee. Remeasure worker lifetimes and readiness under shared load before changing the default. |
 | Plain argument text in an audit record | 256 Unicode code points | Codes, versions and choices are shorter (longest recorded code: 47); longer text is refused input and appears as its `sha256`. Reassess if a real identifier is longer |
 | Plain argument list in an audit record | 32,768 characters | An accepted list of codes stays below the 7,000-byte request; a longer list than this appears as its `sha256`. Reassess if a tool sends plain lists in a request body |
 | Unclassified arguments with an audit entry of their own, per call | 32 | Bounds the audit work of a call that will be refused; no tool has more than 10 arguments. A call with more gets one `unclassifiedArguments` entry with their `count` and one `sha256`. Reassess if a tool needs more arguments |

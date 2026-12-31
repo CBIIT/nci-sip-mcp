@@ -40,26 +40,36 @@ class Admission:
         self.lock = Lock()
         self.active = 0
         self._starts: deque[int] = deque()
+        self._limits: tuple[int, int] | None = None
+
+    def configure(self, max_calls: int, tool_starts: int) -> None:
+        # A second adapter must neither reset the window nor change another adapter's limits.
+        with self.lock:
+            if self._limits is None:
+                self._limits = max_calls, tool_starts
+            elif self._limits[0] != max_calls:
+                raise ValueError("NCI_SIP_MAX_CONCURRENT_CALLS must agree across process adapters")
+            elif self._limits[1] != tool_starts:
+                raise ValueError(
+                    "NCI_SIP_TOOL_STARTS_PER_SECOND must agree across process adapters"
+                )
 
     def admit(self, *, tool: bool) -> Slot:
         with self.lock:
-            if self.active >= MAX_CONCURRENT_CALLS:
-                raise AdmissionRefusedError(
-                    "concurrent_mcp_calls", MAX_CONCURRENT_CALLS, self.active
-                )
+            max_calls, tool_starts = self._limits or (MAX_CONCURRENT_CALLS, MAX_TOOL_STARTS)
+            if self.active >= max_calls:
+                raise AdmissionRefusedError("concurrent_mcp_calls", max_calls, self.active)
             if tool:
-                self._start_tool(time.monotonic_ns())
+                self._start_tool(time.monotonic_ns(), tool_starts)
             self.active += 1
             return Slot(self)
 
-    def _start_tool(self, now: int) -> None:
+    def _start_tool(self, now: int, limit: int) -> None:
         cutoff = now - START_WINDOW_MS * 1_000_000
         while self._starts and self._starts[0] <= cutoff:
             self._starts.popleft()
-        if len(self._starts) >= MAX_TOOL_STARTS:
-            raise AdmissionRefusedError(
-                "tool_starts_per_window", MAX_TOOL_STARTS, len(self._starts)
-            )
+        if len(self._starts) >= limit:
+            raise AdmissionRefusedError("tool_starts_per_window", limit, len(self._starts))
         self._starts.append(now)
 
 

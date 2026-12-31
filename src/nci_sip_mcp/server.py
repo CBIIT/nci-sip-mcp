@@ -153,7 +153,10 @@ def create_mcp(
     _require_session_connection(ServerSession)
     resolved_settings = settings or Settings.from_env()
     configure_logging(resolved_settings.log_level)
-    context = context or Context(resolved_settings)
+    if context is None:
+        context = Context(resolved_settings)
+    else:
+        context.require_rates(resolved_settings)
     from .server_permissions import authorization
 
     protected = authority_resolver is not None or auth is not None
@@ -242,6 +245,9 @@ def create_mcp(
         targets.compact,
         error_detail_properties,
         lambda: _register_tool(mcp, search, tool_call, error_detail_properties),
+    )
+    _admission.configure(
+        resolved_settings.max_concurrent_calls, resolved_settings.tool_starts_per_second
     )
     return mcp
 
