@@ -79,9 +79,12 @@ class FailureEvidenceTest(unittest.TestCase):
     def test_failed_launch_reports_its_context_without_secrets_and_keeps_its_outcome(self):
         code = "import os, sys; print('seen', os.environ.get('LEAK', 'absent')); sys.exit(3)"
         with tempfile.TemporaryDirectory() as directory:
+            caller_pythonpath = str(Path(directory).resolve() / "caller path")
             work = create_project(Path(directory).resolve() / "work", pyproject=SUBJECT)
-            with patch.dict(os.environ, {"LEAK": CANARY}):
-                result, text = launch_with_evidence("python", "-c", code, cwd=work, timeout=120)
+            environment = {**os.environ, "LEAK": CANARY, "PYTHONPATH": caller_pythonpath}
+            result, text = launch_with_evidence(
+                "python", "-c", code, cwd=work, timeout=120, environment=environment
+            )
             fields = evidence_fields(text)
             self.assertEqual(
                 (result.returncode, result.stdout.strip()), (3, "seen absent"), result.stderr
@@ -102,6 +105,8 @@ class FailureEvidenceTest(unittest.TestCase):
                     project,
                     "--working-dir",
                     str(work),
+                    "--env",
+                    f"PYTHONPATH={caller_pythonpath}",
                     "python",
                     "-c",
                     code,
@@ -191,41 +196,6 @@ class EvidenceCollectionTest(unittest.TestCase):
 
 
 class CallerEnvironmentArgvTest(unittest.TestCase):
-    def test_caller_pythonpath_is_forwarded_as_a_pdm_environment_option(self):
-        code = "pass"
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory).resolve()
-            work = create_project(root / "work", pyproject=SUBJECT)
-            caller_pythonpath = str(root / "caller path")
-            environment = {**os.environ, "PYTHONPATH": caller_pythonpath}
-            result, text = launch_with_evidence(
-                "python", "-c", code, cwd=work, timeout=120, environment=environment
-            )
-
-        fields = evidence_fields(text)
-        self.assertEqual((result.returncode, result.stdout), (0, ""), text)
-        self.assertEqual(fields.get("outcome"), "returncode=0", text)
-        self.assertEqual(fields.get("cwd"), str(work), text)
-        self.assertEqual(fields.get("interpreter"), sys.executable, text)
-        self.assertEqual(fields.get("stdout"), "", text)
-        self.assertEqual(fields.get("stderr"), result.stderr, text)
-        argv = fields.get("argv", [])
-        expected_prefix = [
-            shutil.which("pdm"),
-            "run",
-            "--project",
-            fields.get("project"),
-            "--working-dir",
-            str(work),
-        ]
-        self.assertEqual(argv[: len(expected_prefix)], expected_prefix, text)
-        self.assertEqual(argv[-3:], ["python", "-c", code], text)
-        self.assertIn(
-            ["--env", f"PYTHONPATH={caller_pythonpath}"],
-            [argv[index : index + 2] for index in range(len(argv) - 1)],
-            text,
-        )
-
     def test_absent_caller_pythonpath_does_not_add_a_pdm_environment_option(self):
         code = "import os; print(os.environ.get('PYTHONPATH', '<absent>'))"
         with tempfile.TemporaryDirectory() as directory:
