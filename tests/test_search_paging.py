@@ -1,6 +1,7 @@
 import base64
 import json
 import logging
+import sqlite3
 from dataclasses import replace
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
@@ -177,6 +178,21 @@ class IndexedSearchTest(ServerFixture):
         self.assertEqual([hit["concept"]["code"] for hit in first["results"]], ["C1", "C2"])
         continued = self.search(cursor=first["nextCursor"])
         self.assertEqual(continued["error"]["code"], "cursor_expired")
+
+    def test_search_refuses_a_partial_page_when_an_index_record_disappears(self):
+        provider = self.context.embedding_provider
+        embed = provider.embed
+
+        def remove_record_before_ranking(texts):
+            with sqlite3.connect(self.local_index.store.path) as connection:
+                connection.execute("DELETE FROM records WHERE key = 'C3'")
+            return embed(texts)
+
+        with patch.object(provider, "embed", side_effect=remove_record_before_ranking):
+            result = self.search(limit=5)
+
+        self.assertIn("error", result, result)
+        self.assertNotIn("results", result)
 
 
 class SearchFixture(ServerFixture):

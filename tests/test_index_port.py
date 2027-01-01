@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 from index_cases import activate_sample, build_ids, inactive_build, rewrite_payload
 
-from fakes import FakeIndex
+from fakes import FakeIndex, concept, terminology_row
 from nci_sip_mcp.errors import InputValidationError
 from nci_sip_mcp.evs import normalize_concept
 from nci_sip_mcp.http_client import UpstreamUnavailableError
@@ -18,6 +18,28 @@ NCIT_RECOVERY = "Select a compatible NCIt snapshot or supply the correct NCIt da
 
 
 class ReadPortTest(ServerFixture):
+    def test_retired_search_refuses_a_concept_with_conflicting_active_status(self):
+        self.evs.concepts["C3262"] = concept(
+            "C3262", "Neoplasm", active=True, conceptStatus="Retired_Concept"
+        )
+        self.evs.rows = [
+            terminology_row()
+            | {
+                "metadata": {
+                    "retiredStatusValue": "Retired_Concept",
+                    "conceptStatuses": ["Retired_Concept"],
+                }
+            }
+        ]
+        invoke(self.context, "index_codes", ["C3262"])
+
+        failed, result = self.call(
+            "search_concepts", query="Neoplasm", mode="semantic", retired="only"
+        )
+
+        self.assertTrue(failed, result)
+        self.assertEqual(result["error"]["code"], "upstream_unavailable")
+
     def test_local_read_adapter_preserves_validation_and_normalization(self):
         invoke(self.context, "index_codes", ["C3262"])
         defaults = {"query": "Neoplasm", "limit": 1, "mode": "bm25"}

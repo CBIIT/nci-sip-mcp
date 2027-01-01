@@ -250,6 +250,13 @@ class StoreBoundaryTest(ServerFixture):
         with self.assertRaisesRegex(IndexCompatibilityError, "not written by this server"):
             self.context.index.get_concept_snapshot("C1")
 
+    def test_a_blank_stored_retrieval_time_is_not_replaced_with_a_new_time(self):
+        activate_sample(self.local_index, [concept("C1")])
+        rewrite_payload(self.local_index, "C1", "$.retrievedAt", "")
+
+        with self.assertRaisesRegex(IndexCompatibilityError, "not written by this server"):
+            self.context.index.get_concept_snapshot("C1")
+
     def test_a_payload_of_another_concept_is_refused_instead_of_answering_for_the_code(self):
         activate_sample(self.local_index, [concept("C1", "Target")])
         rewrite_payload(self.local_index, "C1", "$.raw.code", "C2")

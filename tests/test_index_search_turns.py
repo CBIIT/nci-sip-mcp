@@ -4,14 +4,20 @@ import json
 import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from threading import Lock
 from unittest.mock import patch
 
+from index_cases import inactive_build
+
+from fakes import concept
 from nci_sip_mcp.bounds import deadline_scope
 from nci_sip_mcp.context import HashingEmbeddingProvider
+from nci_sip_mcp.index_adapter import LocalIndexAdapter
 from nci_sip_mcp.registry import invoke
 from test_server import ServerFixture, pinned
 
 WAIT = 10
+WAITING_SEARCH_CHECK = 2
 
 
 class PausedProvider(HashingEmbeddingProvider):
@@ -106,6 +112,47 @@ class IndexSearchTurnTest(ServerFixture):
             is_error, body = self.call("search_concepts", query="Neoplasm", mode="semantic")
         self.assertTrue(is_error, json.dumps(body))
         self.assertEqual(body["error"]["code"], "upstream_unavailable")
+
+    def test_a_search_waiting_for_its_turn_does_not_answer_from_a_replacement_build(self):
+        provider = self.context.embedding_provider = PausedProvider()
+        checked = threading.Event()
+        check_lock = Lock()
+        check_count = 0
+        check_identity = LocalIndexAdapter._check_active_search_identity
+
+        def signal_second_identity_check(index, requested_release, build_id):
+            nonlocal check_count
+            check_identity(index, requested_release, build_id)
+            with check_lock:
+                check_count += 1
+                if check_count == WAITING_SEARCH_CHECK:
+                    checked.set()
+
+        with (
+            patch.object(
+                LocalIndexAdapter,
+                "_check_active_search_identity",
+                signal_second_identity_check,
+            ),
+            ThreadPoolExecutor(max_workers=2) as pool,
+        ):
+            running = pool.submit(self.search, "slow")
+            self.assertTrue(provider.entered.wait(WAIT))
+            waiting = pool.submit(self.search, "Neoplasm")
+            try:
+                self.assertTrue(checked.wait(WAIT))
+                replacement = inactive_build(
+                    self.local_index, [concept("C9", "Replacement", active=True)]
+                )
+                self.local_index.activate(replacement.build_id)
+            finally:
+                provider.release.set()
+            self.assertEqual(len(running.result(WAIT)["results"]), 1)
+            result = waiting.result(WAIT)
+
+        self.assertIn("error", result, result)
+        self.assertEqual(result["error"]["code"], "cursor_expired", result)
+        self.assertNotIn("results", result)
 
 
 if __name__ == "__main__":
