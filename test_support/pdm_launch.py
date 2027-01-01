@@ -139,7 +139,7 @@ def launch(
         return result
     finally:
         fields = {
-            "argv": list(argv),
+            "argv": _evidence_argv(argv),
             "cwd": cwd,
             "project": project,
             "interpreter": before[0],
@@ -174,7 +174,11 @@ def _run(
         except subprocess.TimeoutExpired:
             _kill_group(process)
             stdout, stderr = process.communicate()
-            raise subprocess.TimeoutExpired(list(argv), timeout, stdout, stderr) from None
+            recorded = _evidence_argv(argv)
+            if isinstance(argv, list):
+                argv[:] = recorded
+            env.pop("PYTHONPATH", None)
+            raise subprocess.TimeoutExpired(recorded, timeout, stdout, stderr) from None
         except BaseException:
             _kill_group(process)
             raise
@@ -205,6 +209,17 @@ def _interpreter_file(project: Path) -> tuple[str, str]:
         unavailable = f"unavailable: {type(error).__name__}"
         return unavailable, unavailable
     return data.decode(errors="replace").strip(), hashlib.sha256(data).hexdigest()[:12]
+
+
+def _evidence_argv(argv: Sequence[str]) -> list[str]:
+    """Hide forwarded environment values from evidence without changing the launched argv."""
+
+    recorded = list(argv)
+    for index, argument in enumerate(recorded[:-1]):
+        if argument == "--env":
+            name, separator, _ = recorded[index + 1].partition("=")
+            recorded[index + 1] = f"{name}=[redacted]" if separator else "[redacted]"
+    return recorded
 
 
 def _emit(fields: dict[str, object]) -> None:
