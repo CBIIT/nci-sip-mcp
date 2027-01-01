@@ -348,86 +348,41 @@ def _node_payloads(concepts: dict[str, _ConceptRead]) -> dict[str, dict[str, Any
     }
 
 
-type EdgeKey = tuple[str, str, str, str, str]
-type AssertionKey = tuple[str, str, str, str, str]
-type AssertionBase = tuple[str, str, str, str]
-
-_NO_RELATION_DETAILS = json.dumps([None, None])
-
-
-def _has_relation_details(edge: TraversalEdge) -> bool:
-    return edge.provenance.qualifiers is not None or edge.provenance.evidence is not None
-
-
-def _edge_key(edge: TraversalEdge) -> EdgeKey:
+def _edge_key(edge: TraversalEdge) -> tuple[str, str, str, str]:
     # Names can collide, including across positive and negative relationship codes.
     identity = json.dumps(
         [(edge.provenance.relationship or {}).get("code"), edge.relationship_name]
     )
-    details = json.dumps([edge.provenance.qualifiers, edge.provenance.evidence], sort_keys=True)
-    return edge.source_code, edge.target_code, edge.edge_type, identity, details
+    return edge.source_code, edge.target_code, edge.edge_type, identity
 
 
-def _assertion(key: EdgeKey) -> AssertionKey:
+def _assertion(key: tuple[str, str, str, str]) -> tuple[str, str, str, str]:
     """What the edge of this key asserts, the same from either of its two concepts.
 
     EVS lists an assertion at both ends, as a role here and an inverse role there. A descendant
     edge is a derived one and never stands for a child edge.
     """
-    source, target, edge_type, identity, details = key
+    source, target, edge_type, identity = key
     kind = EDGE_KINDS[edge_type]
     if kind.direction == "in":
         source, target = target, source
     group = edge_type if edge_type == "descendant" else kind.include_group
-    return source, target, group, identity, details
-
-
-def _assertion_base(key: EdgeKey) -> AssertionBase:
-    source, target, group, identity, _details = _assertion(key)
     return source, target, group, identity
-
-
-def _bare_variant_is_duplicate(variants: dict[str, set[str | None]]) -> bool:
-    bare_directions = variants.get(_NO_RELATION_DETAILS)
-    if bare_directions is None:
-        return False
-    for details, directions in variants.items():
-        if details == _NO_RELATION_DETAILS:
-            continue
-        for bare_direction in bare_directions:
-            if any(direction != bare_direction for direction in directions):
-                return True
-    return False
-
-
-def _count_dropped_assertions(
-    dropped: Mapping[EdgeKey, TraversalEdge], bounds: Mapping[tuple[str, ...], str]
-) -> int:
-    variants_by_assertion: dict[AssertionBase, dict[str, set[str | None]]] = {}
-    for key, edge in dropped.items():
-        if bounds.get(key) != "edges":
-            continue
-        variants = variants_by_assertion.setdefault(_assertion_base(key), {})
-        variants.setdefault(key[4], set()).add(edge.provenance.direction)
-    return sum(
-        len(variants) - _bare_variant_is_duplicate(variants)
-        for variants in variants_by_assertion.values()
-    )
 
 
 _DETAILS = ("group", "defining", "qualifiers", "evidence")
 
 
-def _details_supplied_by(edge: TraversalEdge) -> tuple[str, ...]:
-    carrier = "in" if EDGE_KINDS[edge.edge_type].hierarchy else "out"
-    # Group/defining are supplied at one endpoint; qualifiers/evidence belong to the relation.
-    return _DETAILS if edge.provenance.direction == carrier else ("qualifiers", "evidence")
-
-
 def _carries_details(edge: TraversalEdge) -> bool:
-    """Whether this source row carries any details that may update its inverse edge."""
+    """Whether the edge has details and was read at the end where EVS gives them.
 
-    return any(getattr(edge.provenance, name) is not None for name in _details_supplied_by(edge))
+    Recorded replies give a group on the role itself, not on its inverse, and mark the parent
+    link as defining, not the child link.
+    """
+    carrier = "in" if EDGE_KINDS[edge.edge_type].hierarchy else "out"
+    return edge.provenance.direction == carrier and any(
+        getattr(edge.provenance, name) is not None for name in _DETAILS
+    )
 
 
 def _with_details(held: TraversalEdge, again: TraversalEdge) -> TraversalEdge:
@@ -438,11 +393,10 @@ def _with_details(held: TraversalEdge, again: TraversalEdge) -> TraversalEdge:
     old, new = held.provenance, again.provenance
     if old.direction == new.direction or not _carries_details(again):
         return held
-    carried = set(_details_supplied_by(again))
     kept = {
         name: getattr(old, name)
         for name in (*_DETAILS, "attribution")
-        if name not in carried or getattr(new, name) is None
+        if getattr(new, name) is None
     }
     return replace(
         held,
@@ -471,12 +425,14 @@ class _Walk:
     deadline_exhausted: bool = False
     depth_omitted: dict[str, set[str]] = field(default_factory=dict)
     edges: list[TraversalEdge] = field(default_factory=list)
-    # Each assertion's qualifier/evidence variant and the position of its edge.
-    seen_assertions: dict[AssertionBase, dict[str, int]] = field(default_factory=dict)
+    # Each emitted assertion and the position of its edge.
+    seen_assertions: dict[tuple[str, str, str, str], int] = field(default_factory=dict)
     unexpanded: list[str] = field(default_factory=list)
-    dropped_by_kind: dict[str, dict[EdgeKey, TraversalEdge]] = field(default_factory=dict)
-    # Insertion order is the chronology of unresolved omissions. Edge keys identify dropped
-    # assertions; one-part keys identify a kind whose lists went unread.
+    dropped_by_kind: dict[str, dict[tuple[str, str, str, str], TraversalEdge]] = field(
+        default_factory=dict
+    )
+    # Insertion order is the chronology of unresolved omissions. Four-part keys
+    # identify dropped edges; one-part keys identify a kind whose lists went unread.
     bounds_reached: dict[tuple[str, ...], str] = field(default_factory=dict)
     # Descendants of the start codes by level; level n is emitted with the
     # other edges that reach depth n.
@@ -633,7 +589,7 @@ class _Walk:
     def _bound_kind(key: tuple[str, ...]) -> str:
         return key[0] if len(key) == 1 else key[2]
 
-    def _dropped(self, kind: str | None) -> dict[EdgeKey, TraversalEdge]:
+    def _dropped(self, kind: str | None) -> dict[tuple[str, str, str, str], TraversalEdge]:
         """The dropped edges of one kind, or of all."""
 
         if kind is not None:
@@ -643,7 +599,7 @@ class _Walk:
     def _kind_omitted(self, kind: str | None, bound: str) -> int:
         dropped = self._dropped(kind)
         if bound == "edges":
-            return _count_dropped_assertions(dropped, self.bounds_reached)
+            return len({_assertion(key) for key in dropped if self.bounds_reached[key] == "edges"})
         return len({edge.target_code for edge in dropped.values()} - self.nodes.keys())
 
     def _depth_types(self, frontier: list[str]) -> list[str]:
@@ -809,42 +765,13 @@ class _Walk:
             for item in object_list(read.payload, EDGE_KINDS[edge_type].list_key)
         ]
 
-    def _matching_position(self, edge: TraversalEdge, key: EdgeKey) -> tuple[bool, int | None]:
-        """Match an assertion exactly, or use missing details at the inverse endpoint."""
-
-        variants = self.seen_assertions.get(_assertion_base(key))
-        if variants is None:
-            return False, None
-        if (position := variants.get(key[4])) is not None:
-            return True, position
-        if not _has_relation_details(edge):
-            opposite = self._opposite_positions(edge, variants)
-            return bool(opposite), opposite[0] if len(opposite) == 1 else None
-        bare = variants.get(_NO_RELATION_DETAILS)
-        if bare is not None and self.edges[bare].provenance.direction != edge.provenance.direction:
-            return True, bare
-        return False, None
-
-    def _opposite_positions(self, edge: TraversalEdge, variants: dict[str, int]) -> list[int]:
-        return [
-            position
-            for position in variants.values()
-            if self.edges[position].provenance.direction != edge.provenance.direction
-        ]
-
-    def _skips(self, edge: TraversalEdge, key: EdgeKey) -> bool:
+    def _skips(self, edge: TraversalEdge, key: tuple[str, str, str, str]) -> bool:
         """Whether the name filter excludes the edge or its assertion was emitted before."""
 
-        matched, position = self._matching_position(edge, key)
-        if not matched:
+        position = self.seen_assertions.get(_assertion(key))
+        if position is None:
             return self._name_excluded(edge.relationship_name)
-        if position is not None:
-            held = self.edges[position]
-            if key[4] != _NO_RELATION_DETAILS and not _has_relation_details(held):
-                variants = self.seen_assertions[_assertion_base(key)]
-                variants.pop(_NO_RELATION_DETAILS)
-                variants[key[4]] = position
-            self.edges[position] = _with_details(held, edge)
+        self.edges[position] = _with_details(self.edges[position], edge)
         return True
 
     def _name_excluded(self, relationship_name: str) -> bool:
@@ -865,7 +792,7 @@ class _Walk:
         new_node = edge.target_code not in self.nodes
         if self._drops(edge, key, new_node):
             return False
-        self.seen_assertions.setdefault(_assertion_base(key), {})[key[4]] = len(self.edges)
+        self.seen_assertions[_assertion(key)] = len(self.edges)
         self.edges.append(edge)
         if new_node:
             self.budget.added_by_kind[edge.edge_type] += 1
@@ -888,11 +815,11 @@ class _Walk:
 
         if new and len(self.nodes) >= self.budget.nodes:
             # One mark for all of them, in the edge form: a kind's own key records unread lists.
-            self.bounds_reached.setdefault(("", "", edge.edge_type, "", ""), "nodes")
+            self.bounds_reached.setdefault(("", "", edge.edge_type, ""), "nodes")
             return True
         return not new
 
-    def _drops(self, edge: TraversalEdge, key: EdgeKey, new: bool) -> bool:
+    def _drops(self, edge: TraversalEdge, key: tuple[str, str, str, str], new: bool) -> bool:
         if self.budget.paged:
             return self._adds_no_page_node(edge, new)
         bound = self._bound_for(edge, new)
@@ -913,7 +840,7 @@ class _Walk:
                 check_deadline()
                 if self._add(edge):
                     reached.append(edge.target_code)
-                if self._matching_position(edge, key)[0]:
+                if _assertion(key) in self.seen_assertions:
                     del dropped[key]
                     self.bounds_reached.pop(key)
         return reached

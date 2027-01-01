@@ -732,13 +732,12 @@ It returns a specification concept record with upstream name, active/status and 
    levels, and each is emitted together with the other edges that reach the
    depth of its level. EVS gives a descendant one level, which can be deeper
    than its shortest path.
-5. Edges are deduplicated by assertion identity and the supplied qualifier and evidence values:
-   EVS lists a parent link, role or association at both of its concepts, and the walk keeps one
-   edge for matching details. Distinct qualifier or evidence values remain distinct edges. If one
-   endpoint omits these fields and the other supplies them, the supplied values are retained and
-   the edge cites that reply. EVS marks a parent link, not the child link, as `defining`, so for a
-   hierarchy edge the concept that carries it is the child. Two roles to one target that differ only
-   in group are one edge, with the first group; no recorded reply has this form. Every emitted
+5. Edges are deduplicated by what they assert: EVS lists a parent link, role or association at
+   both of its concepts, and the walk keeps the first arrival. When the same call then reads the
+   assertion at its source concept, the edge takes over the group, qualifiers and evidence given
+   there and cites that reply. EVS marks a parent link, not the child link, as `defining`, so for a
+   hierarchy edge the concept that carries it is the child. Two roles to one target that differ only in group are one edge,
+   with the first group; no recorded reply has this form. Every emitted
    edge references emitted nodes, and the
    `Truncation` record names the first bound that dropped anything and counts what it
    dropped (`exact` is false: what lies beyond a dropped item was never read). A concept
