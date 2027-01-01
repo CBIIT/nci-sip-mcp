@@ -244,7 +244,10 @@ class ReleaseArchiveTest(MCPSessionTestCase):
     def refused(self):
         stored = self.index.list_builds()
         status, body, stderr = self.build()
-        self.assertEqual((status, self.index.list_builds()), (1, stored), (body, stderr))
+        self.assertEqual(status, 1, (body.get("error"), stderr))
+        self.assertEqual(
+            self.index.list_builds(), stored, "refused archive must not create a build"
+        )
         return body["error"]
 
     def assert_rejected(self, *options, release=RELEASE):
@@ -342,6 +345,35 @@ class ReleaseArchiveTest(MCPSessionTestCase):
 
         self.assertEqual(error["code"], "upstream_unavailable", error)
 
+    def test_matching_description_before_or_immediately_after_class_refuses_archive(self):
+        """Given a matching description on either side, when built, then refuse the archive."""
+        class_start = self.owl.index(
+            b'    <owl:Class rdf:about="'
+            b"http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#C104597"
+            b'">'
+        )
+        class_end = self.owl.index(b"</owl:Class>", class_start) + len(b"</owl:Class>")
+        description = (
+            b'    <rdf:Description rdf:about="'
+            b"http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#C104597"
+            b'">\n        <rdfs:label>Conflicting class description</rdfs:label>\n'
+            b"    </rdf:Description>\n"
+        )
+        cases = (
+            ("before class", self.owl[:class_start] + description + self.owl[class_start:]),
+            (
+                "immediately after class",
+                self.owl[:class_end] + b"\n" + description + self.owl[class_end:],
+            ),
+        )
+        for placement, owl in cases:
+            with self.subTest(placement=placement):
+                self.mirror.replies[archive_path(RELEASE)] = Reply(body=zip_owl(owl), headers=ZIP)
+
+                error = self.refused()
+
+                self.assertEqual(error["code"], "upstream_unavailable", error)
+
     def test_class_nhc0_code_must_match_its_rdf_about_identifier(self):
         """Given a class whose NHC0 differs from rdf:about, when built, then refuse it."""
         class_and_code = (
@@ -360,6 +392,37 @@ class ReleaseArchiveTest(MCPSessionTestCase):
         error = self.refused()
 
         self.assertEqual(error["code"], "upstream_unavailable", error)
+
+    def test_class_with_multiple_nhc0_literals_is_refused_in_either_order(self):
+        """Given multiple NHC0 literals, when built, then refuse regardless of their order."""
+        class_and_code = (
+            b'    <owl:Class rdf:about="'
+            b"http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#C104597"
+            b'">\n        <NHC0>C104597</NHC0>'
+        )
+        self.assertEqual(self.owl.count(class_and_code), 1)
+        cases = (
+            (
+                "matching then conflicting",
+                b"<NHC0>C104597</NHC0>\n        <NHC0>C999999</NHC0>",
+            ),
+            (
+                "conflicting then matching",
+                b"<NHC0>C999999</NHC0>\n        <NHC0>C104597</NHC0>",
+            ),
+        )
+        for order, literals in cases:
+            with self.subTest(order=order):
+                owl = self.owl.replace(
+                    class_and_code,
+                    class_and_code.replace(b"<NHC0>C104597</NHC0>", literals, 1),
+                    1,
+                )
+                self.mirror.replies[archive_path(RELEASE)] = Reply(body=zip_owl(owl), headers=ZIP)
+
+                error = self.refused()
+
+                self.assertEqual(error["code"], "upstream_unavailable", error)
 
     def test_html_or_invalid_zip_is_not_a_release_and_does_not_write_a_build(self):
         for requested, reply in (
@@ -741,6 +804,26 @@ class ReleaseArchiveTest(MCPSessionTestCase):
 
                 self.assertEqual(error["code"], "upstream_unavailable", error)
 
+    def test_archive_rejects_missing_header_and_duplicate_header_after_records(self):
+        """Given no header or a later duplicate, when built, then refuse the archive."""
+        start = self.owl.index(b"    <owl:Ontology ")
+        end = self.owl.index(b"    </owl:Ontology>", start) + len(b"    </owl:Ontology>")
+        ontology = self.owl[start:end]
+        cases = (
+            ("missing ontology header", self.owl[:start] + self.owl[end:]),
+            (
+                "duplicate ontology header after records",
+                self.owl.replace(b"</rdf:RDF>", ontology + b"\n</rdf:RDF>", 1),
+            ),
+        )
+        for case, owl in cases:
+            with self.subTest(case=case):
+                self.mirror.replies[archive_path(RELEASE)] = Reply(body=zip_owl(owl), headers=ZIP)
+
+                error = self.refused()
+
+                self.assertEqual(error["code"], "upstream_unavailable", error)
+
     def test_malformed_version_is_withheld_and_not_echoed_in_the_cli_error(self):
         """Given malformed versionInfo, when imported, then it is withheld and not echoed."""
         canary = "private build of 26.09d;" + ("x" * 100_000)
@@ -1071,6 +1154,60 @@ class ReleaseArchiveTest(MCPSessionTestCase):
                 )
         with self.subTest("deprecation mark"):
             self.assertIs(self.indexed("Retired Concept 2003")["raw"].get("deprecated"), True)
+
+    def test_class_with_multiple_deprecated_elements_is_refused_in_either_order(self):
+        """Given multiple deprecated elements, when built, then refuse regardless of their order."""
+        class_start = self.owl.index(
+            b'    <owl:Class rdf:about="http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#C83479">'
+        )
+        class_end = self.owl.index(b"</owl:Class>", class_start)
+        class_record = self.owl[class_start:class_end]
+        deprecated = (
+            b'<owl:deprecated rdf:datatype="http://www.w3.org/2001/XMLSchema#boolean">'
+            b"true</owl:deprecated>"
+        )
+        self.assertEqual(class_record.count(deprecated), 1)
+        variants = (
+            (
+                "true then false",
+                deprecated + b'\n        <owl:deprecated rdf:datatype="'
+                b'http://www.w3.org/2001/XMLSchema#boolean">false</owl:deprecated>',
+            ),
+            (
+                "false then true",
+                b'<owl:deprecated rdf:datatype="http://www.w3.org/2001/XMLSchema#boolean">'
+                b"false</owl:deprecated>\n        " + deprecated,
+            ),
+        )
+        for order, elements in variants:
+            with self.subTest(order=order):
+                owl = (
+                    self.owl[:class_start]
+                    + class_record.replace(deprecated, elements, 1)
+                    + self.owl[class_end:]
+                )
+                self.mirror.replies[archive_path(RELEASE)] = Reply(body=zip_owl(owl), headers=ZIP)
+
+                error = self.refused()
+
+                self.assertEqual(error["code"], "upstream_unavailable", error)
+
+    def test_classless_term_group_description_does_not_block_archive_build(self):
+        """Given a classless term-group description, when built, then keep valid class data."""
+        term_group = (
+            b'    <rdf:Description rdf:about="'
+            b"http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#P383"
+            b'">\n        <P108>term-group</P108>\n        <P383>SY</P383>\n'
+            b"    </rdf:Description>\n"
+        )
+        owl = self.owl.replace(b"    <owl:Class", term_group + b"    <owl:Class", 1)
+        self.mirror.replies[archive_path(RELEASE)] = Reply(body=zip_owl(owl), headers=ZIP)
+
+        build = self.built()
+
+        self.assertEqual(build["manifest"]["concepts"], 7)
+        self.succeeded("index-activate", build["buildId"])
+        self.assertEqual(self.indexed("Receptor Tyrosine Kinase Inhibition")["code"], "C40704")
 
     def test_xsd_boolean_deprecation_forms_are_preserved_for_active_concepts(self):
         """Given xsd:boolean lexical forms, when built, then preserve values and counts."""
