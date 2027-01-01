@@ -638,9 +638,11 @@ snapshots in the same transaction and deletes them after the commit. Distributio
    scores prefer name, synonym, then definition. An exact preferred name, compared
    case-insensitively after Unicode NFC and whitespace collapsing, scores 1 and wins
    ties before other concepts. Code orders remaining ties, including ties at a partition
-   boundary. `totalKnown` counts all matches after the retirement filter, in the same
-   snapshot as the page and manifest. With that filter, scores are scaled over the concepts
-   that pass it. Retired-only selection uses the pinned terminology's
+   boundary. `totalKnown` counts all matches after the index retirement filter, in the same
+   snapshot as the page and manifest. The MCP layer checks retirement-state consistency only for
+   returned hits, after the index has selected the page and computed the count; it does not scan
+   other matches before returning `totalKnown`. With that filter, scores are scaled over the
+   concepts that pass it. Retired-only selection uses the pinned terminology's
    advertised status; an unsupported selection is invalid, never silently unfiltered.
 5. Ranked `SearchHit` objects are returned. Each hit's concept carries its provenance
    (`source: evs_index`), and raw EVS payloads are left out unless the CLI's

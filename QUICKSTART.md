@@ -555,7 +555,9 @@ release is `release_mismatch`; a digest (64 lowercase hexadecimal characters) th
 then. Each concept carries what the file states. `active` is false exactly when a status is
 `Retired_Concept`; a concept with two or more statuses has no `status`, and `statuses` lists them
 all in file order. `deprecatedWithoutRetiredStatus` counts deprecated concepts that stay active.
-`search` only sees what has been indexed; no MCP tool builds the index.
+Retired-only indexed searches validate status consistency for returned hits only; they do not scan
+all matching concepts before reporting `totalKnown`. `search` only sees what has been indexed; no
+MCP tool builds the index.
 
 For a full release, follow the [NCIt semantic index guide](docs/ncit-semantic-index.md#build-evaluate-and-activate):
 release reconciliation, separate field embeddings, calibrated evaluation, explicit activation and
