@@ -229,6 +229,13 @@ def validate_concept_code(code: object, terminology: str) -> str:
     return code
 
 
+def validate_traversal_code(code: object, terminology: str) -> str:
+    code = validate_concept_code(code, terminology)
+    if "," in code:
+        raise InputValidationError("code cannot contain a comma for traversal", "code")
+    return code
+
+
 def validate_choice(value: str, choices: tuple[str, ...], parameter: str) -> None:
     if value not in choices:
         raise InputValidationError(f"{parameter} must be one of: {', '.join(choices)}", parameter)

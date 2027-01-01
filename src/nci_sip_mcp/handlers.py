@@ -522,6 +522,8 @@ def search(
     for that item; sample records keep their EVS batch arrival time. It has no
     `sourceUri` or `upstream`, which only an upstream read carries. A search
     with no hit carries the `provenance` itself.
+    internal_error when a stored record has no nonblank retrieval time; the server never assigns
+    the time of this call.
     `truncation` is `{occurred: false}` unless `limit` left scored concepts
     out; it then names the `results` bound and how many were `omitted`,
     `exact` where that is a count and not a lower bound."""
@@ -566,6 +568,8 @@ def lookup(
 
     Both live and cached concepts show `active` and `status` when supplied by EVS; a cached
     concept from a release archive with two or more status values has `statuses` instead.
+    When using a cached record, internal_error if its retrieval time is blank; the server never
+    assigns the time of this call.
     When the local index holds a different release than the current
     one, the call fails with `release_mismatch` for every code, so that
     results from two releases are never mixed. `live_only=true` skips both

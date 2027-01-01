@@ -12,12 +12,11 @@ from index_cases import inactive_build
 from fakes import concept
 from nci_sip_mcp.bounds import deadline_scope
 from nci_sip_mcp.context import HashingEmbeddingProvider
-from nci_sip_mcp.index_adapter import LocalIndexAdapter
 from nci_sip_mcp.registry import invoke
 from test_server import ServerFixture, pinned
 
 WAIT = 10
-WAITING_SEARCH_CHECK = 2
+WAITING_SEARCH_ACQUIRE = 2
 
 
 class PausedProvider(HashingEmbeddingProvider):
@@ -115,32 +114,32 @@ class IndexSearchTurnTest(ServerFixture):
 
     def test_a_search_waiting_for_its_turn_does_not_answer_from_a_replacement_build(self):
         provider = self.context.embedding_provider = PausedProvider()
-        checked = threading.Event()
-        check_lock = Lock()
-        check_count = 0
-        check_identity = LocalIndexAdapter._check_active_search_identity
+        waiting_for_turn = threading.Event()
+        turn = Lock()
+        observed_acquires = 0
+        acquire_lock = Lock()
 
-        def signal_second_identity_check(index, requested_release, build_id):
-            nonlocal check_count
-            check_identity(index, requested_release, build_id)
-            with check_lock:
-                check_count += 1
-                if check_count == WAITING_SEARCH_CHECK:
-                    checked.set()
+        class ObservedTurn:
+            def acquire(self, timeout=-1):
+                nonlocal observed_acquires
+                with acquire_lock:
+                    observed_acquires += 1
+                    if observed_acquires == WAITING_SEARCH_ACQUIRE:
+                        waiting_for_turn.set()
+                return turn.acquire(timeout=timeout)
+
+            def release(self):
+                turn.release()
 
         with (
-            patch.object(
-                LocalIndexAdapter,
-                "_check_active_search_identity",
-                signal_second_identity_check,
-            ),
+            patch("nci_sip_mcp.index_adapter._search_turn", ObservedTurn()),
             ThreadPoolExecutor(max_workers=2) as pool,
         ):
             running = pool.submit(self.search, "slow")
             self.assertTrue(provider.entered.wait(WAIT))
             waiting = pool.submit(self.search, "Neoplasm")
             try:
-                self.assertTrue(checked.wait(WAIT))
+                self.assertTrue(waiting_for_turn.wait(WAIT))
                 replacement = inactive_build(
                     self.local_index, [concept("C9", "Replacement", active=True)]
                 )

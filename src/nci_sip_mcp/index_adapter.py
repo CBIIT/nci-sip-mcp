@@ -110,7 +110,7 @@ def manifest_record(manifest: Manifest) -> IndexManifest:
 
 def _ncit_concept(record: Record, manifest: IndexManifest) -> NcitConcept:
     match record.payload:
-        case {"raw": dict(raw), "retrievedAt": str(retrieved_at)}:
+        case {"raw": dict(raw), "retrievedAt": str(retrieved_at)} if retrieved_at.strip():
             pass
         case _:
             raise IndexIdentityError("The stored concept was not written by this server")
@@ -290,11 +290,12 @@ class LocalIndexAdapter:
 
     def _check_active_search_identity(
         self, requested_release: str | None, build_id: str | None
-    ) -> None:
+    ) -> IndexManifest:
         active = self.get_active_manifest()
         if active is None:
             raise NoActiveIndexError("No active NCIt index is available")
         _require_expected(active, requested_release, build_id)
+        return active
 
     def search_page(
         self,
@@ -309,8 +310,8 @@ class LocalIndexAdapter:
         retired_status: str | None = None,
     ) -> tuple[list[SearchHit], int, IndexManifest]:
         query, limit, mode = validate_search(query, limit, mode, maximum=MAX_INDEX_SEARCH_LIMIT)
-        # Before the query is embedded, and again on the page: the active build can change between.
-        self._check_active_search_identity(requested_release, build_id)
+        # Keep the active build selected before a queued search, not a replacement served later.
+        active = self._check_active_search_identity(requested_release, build_id)
         condition = (
             Filter()
             if retired_status is None
@@ -318,6 +319,8 @@ class LocalIndexAdapter:
         )
         try:
             with _one_search_at_a_time():
+                current = self._check_active_search_identity(requested_release, build_id)
+                _require_expected(current, requested_release, active.build_id)
                 page = self._index_for(embedding_provider).search_page(
                     query, limit=limit, mode=_MODES[mode], offset=offset, condition=condition
                 )
@@ -326,9 +329,10 @@ class LocalIndexAdapter:
         except IndexCompatibilityError, IndexStateError:
             # A replacement model, or the removal of the build that is read, can fail before the
             # engine returns the page's manifest.
-            if build_id is not None:
-                self._check_active_search_identity(requested_release, build_id)
+            current = self._check_active_search_identity(requested_release, build_id)
+            _require_expected(current, requested_release, active.build_id)
             raise
         manifest = manifest_record(page.manifest)
         _require_expected(manifest, requested_release, build_id)
+        _require_expected(manifest, requested_release, active.build_id)
         return [_search_hit(hit, manifest) for hit in page.hits], page.total, manifest

@@ -40,6 +40,7 @@ from .evs import (
     search_request,
     verify_concept_flags,
     verify_maps,
+    verify_retired_search_status,
 )
 from .index_errors import IndexIdentityError, NoActiveIndexError
 from .models import (
@@ -76,6 +77,7 @@ from .validation import (
     validate_expansion_options,
     validate_identifier,
     validate_text_target,
+    validate_traversal_code,
 )
 
 
@@ -553,47 +555,44 @@ def search_concepts(
         ),
     ] = None,
 ) -> dict[str, Any]:
-    """Find concepts by text or an exact property value, with optional NCIt subset selection, a
-    page at a time.
+    """Find concepts by text or exact property value with optional NCIt subset, one page at a time.
 
-    property and propertyValue must be given together; query may be omitted only with that pair.
-    Each property-filtered call reads EVS's property catalogue for the pinned release and compares
-    the property exactly by code or name, case-sensitively. An unlisted property is invalid_request
-    with guidance to get_concept include properties. The uncached catalogue shares call budgets.
-    A missing, unreadable or different property/value, subset or status echo returns
-    upstream_unavailable even on empty EVS pages; a matching echo does not prove filtering.
-    subset is one NCIt code or * (any subset); other terminologies, partial wildcards and lists
-    are invalid_request. Subset needs query or the property pair; expand_value_set lists members.
+    `property` and `propertyValue` must be paired; query may be omitted only with that pair. Each
+    property-filtered call reads the pinned release's EVS property catalogue and compares exact,
+    case-sensitive code or name. An unlisted property is invalid_request; use get_concept with
+    properties. The uncached catalogue shares call budgets. Missing, unreadable or different
+    property/value, subset or status echoes return upstream_unavailable, even on empty pages; a
+    matching echo does not prove filtering.
 
-    semantic and hybrid rank by meaning from the local NCIt index, NCIt only; leaving retired
-    concepts out and the upstream search types are not offered. A well-formed filter with those
-    indexed modes is invalid_request before release/index work: resend with lexical/typeahead to
-    filter by words, or search without filters and keep results whose membership get_concept_subsets
-    or expand_value_set confirms.
+    `subset` is one NCIt code or `*` (any subset); it is NCIt-only and needs query or the property
+    pair. Other terminologies, partial wildcards and lists are invalid_request; expand_value_set
+    lists members. Semantic and hybrid rank by meaning from the local NCIt index and do not filter
+    retired concepts or offer upstream filters. A well-formed filter with those modes is
+    invalid_request before release/index work; use lexical/typeahead, or search unfiltered and
+    confirm membership with get_concept_subsets or expand_value_set.
 
-    Returns results with the concept's code, name, active flag, and the status and leaf flag EVS
-    gives where it gives them (from an index built from a release archive, two or more status values
-    come as statuses, in file order, without status), but no sections; read a concept by code for
-    its definitions. Semantic and hybrid results come from the index, so their provenance has no
-    sourceUri or upstream. Also totalKnown and nextCursor: pass nextCursor back unchanged as cursor
-    for the next page. Lexical and typeahead keep EVS order and have no scores. Lexical matchedOn is
-    the EVS highlight: the matched text, not a field name, with the query's terms between <em> and
-    </em>. Semantic and hybrid carry a score (not comparable between queries) and matchedOn naming
-    name, synonym or definition; exact preferred names win ties. Every lexical/typeahead hit, and an
-    empty page, names the actual search-page URL in sourceUri with all text, type, paging, status
-    and filter parameters. Other tools' URIs are unchanged. Cursors bind the exact applied filters,
-    and values are not trimmed or case folded.
+    Results include code, name, active, and the status/leaf values EVS supplies, but no sections;
+    read a concept by code for definitions. An archive-built concept with multiple statuses has
+    `statuses` in file order, without `status`. Semantic/hybrid provenance has no sourceUri or
+    upstream. Pages include totalKnown and nextCursor; pass the cursor back unchanged. Lexical and
+    typeahead keep EVS order without scores. Lexical matchedOn is the highlighted text, not a field
+    name; semantic/hybrid matchedOn names the field and includes a query-local score. Exact
+    preferred names win ties. Lexical/typeahead hits and empty pages include the actual search URL;
+    Other URIs are unchanged; cursors bind exact filters and preserve values as supplied.
 
-    Text beyond its published maxLength is invalid_request, never shortened. URL-carried
-    text also has a 7,000-byte encoded request-target ceiling including filters and pins.
-    Local lexical scoring uses the first 64 tokens; vectors use the whole text.
+    With retired="only", each result must have the pinned retired status and active=false;
+    contradictory data returns upstream_unavailable. A same-release index replacement while the
+    search waits returns cursor_expired; a different release returns release_mismatch.
+    Text beyond maxLength is invalid_request, never shortened. The encoded request-target ceiling is
+    7,000 bytes including filters and pins. Local lexical scoring uses the first 64 tokens; vectors
+    use the whole text.
 
     capability_unavailable when the local index or NumPy is missing; release_mismatch when the
-    index holds another release; invalid_request for an indexed mode on another terminology;
-    cursor_expired when the index or an explicit release changed since the cursor;
-    release_not_available when a stateful handshake HTTP session's or stdio connection's pinned
-    release is withdrawn (start a new session or name a release). Sessionless 2026-07-28 HTTP
-    resolves omitted releases per call.
+    index holds another release; invalid_request for indexed mode on another terminology;
+    cursor_expired when the active build changes while a search waits at the same release, or the
+    index or explicit release changes since the cursor; release_not_available when a stateful
+    handshake HTTP session's or stdio connection's pinned release is withdrawn (start a new session
+    or name a release). Sessionless 2026-07-28 HTTP resolves omitted releases per call.
     """
     limit = bounded(limit, MAX_INDEX_SEARCH_LIMIT, "limit")
     _search_options(query, mode, retired, terminology, property, propertyValue, subset)
@@ -710,6 +709,7 @@ def _indexed_search(
     for hit in hits:
         if "terminology" not in hit.concept.raw:
             raise IndexIdentityError("A stored EVS concept lacks its terminology")
+        verify_retired_search_status(hit.concept.raw, status)
         concept = _record(hit.concept.raw, hit.concept.provenance(None).to_dict())
         results.append({"concept": concept, "score": hit.score, "matchedOn": hit.matched_on})
     result = _search_page(results, total, arguments, position, manifest.build_id)
@@ -776,8 +776,7 @@ def _live_match(
 ) -> dict[str, Any]:
     if not isinstance(raw.get("code"), str) or not raw["code"]:
         raise EVSResponseError("EVS search returned a concept without its code")
-    if status and (raw.get("conceptStatus") != status or raw.get("active") is not False):
-        raise EVSResponseError("EVS search did not honor the requested retired status")
+    verify_retired_search_status(raw, status)
     return {
         "concept": project_concept(context, selected, raw, [], source_uri=uri)
     } | _live_highlight(raw, mode)
@@ -950,8 +949,10 @@ def get_concept_hierarchy(
     release_not_available when a stateful handshake HTTP session's or stdio connection's pinned
     release was (start a new session or name a release); not_found for an unknown code.
     Sessionless 2026-07-28 HTTP resolves omitted releases per call.
+
+    invalid_request when a hierarchy code contains a comma, which EVS treats as a separator.
     """
-    code = validate_concept_code(code, terminology)
+    code = validate_traversal_code(code, terminology)
     validate_choice(direction, get_args(HierarchyDirection), "direction")
     if direction != "pathsToRoot":
         depth = bounded(depth, HARD_MAX_DEPTH, "depth")
@@ -1136,9 +1137,10 @@ def get_concept_neighborhood(
 
     internal_error with details.missingCodes when configured exclusion codes are missing from
     the role and association catalogues (no graph is returned); bound_exceeded before any graph
-    exists when the request limit is spent; not_found for an unknown code.
+    exists when the request limit is spent; not_found for an unknown code; invalid_request when a
+    neighborhood code contains a comma, which EVS treats as a separator.
     """
-    code = validate_concept_code(code, terminology)
+    code = validate_traversal_code(code, terminology)
     selected_kinds = _kinds(kinds)
     if not isinstance(includeNegative, bool):
         raise InputValidationError("includeNegative must be boolean", "includeNegative")

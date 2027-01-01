@@ -398,6 +398,13 @@ def verify_concept_flags(raw: Mapping[str, object]) -> None:
         raise EVSResponseError("EVS returned a concept whose leaf flag is not a boolean")
 
 
+def verify_retired_search_status(raw: Mapping[str, object], status: str | None) -> None:
+    if status is not None and (
+        raw.get("conceptStatus") != status or raw.get("active") is not False
+    ):
+        raise EVSResponseError("Returned concept data did not match the requested retired status")
+
+
 def normalize_concept(
     raw: dict[str, Any],
     release_date: str | None,
