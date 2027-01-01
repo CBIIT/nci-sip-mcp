@@ -362,6 +362,128 @@ class ServerFixture(MCPSessionTestCase):
         return json.loads(result.contents[0].text)
 
 
+class ConceptStageTest(ServerFixture):
+    def test_recorded_live_obsolete_concept_keeps_active_and_reports_obsolete_stage(self):
+        """Given recorded EVS marks an active concept obsolete,
+        when MCP get_concept reads fixture C65159 from 26.09d, then it reports obsolete
+        without changing active/status. Regression: deriving stage only from active would
+        report active. Coverage gap: this recorded live payload had no stage assertion.
+        Interface: public MCP get_concept backed by the checked-in EVS recording.
+        """
+        recorded = json.loads(
+            (
+                Path(__file__).parents[1] / "acceptance/fixtures/recorded/evs/concepts/C65159.json"
+            ).read_text()
+        )["response"]["body"]
+        self.evs.concepts = {recorded["code"]: recorded}
+
+        failed, result = self.call("get_concept", code="C65159", release="26.09d")
+
+        self.assertFalse(failed, result)
+        self.assertEqual(result.get("stage"), "obsolete")
+        self.assertIs(result["active"], True)
+        self.assertEqual(result["status"], "Obsolete_Concept")
+        self.assertEqual(self.evs.calls, [("get_concept", "ncit_26.09d", "C65159")])
+
+    def test_live_inactive_marker_yields_to_obsolete_and_deprecated_statuses(self):
+        """Given inactive EVS concepts with status exceptions,
+        when MCP get_concept reads them, then Obsolete/Deprecated statuses beat active=false
+        and the supplied active/status fields remain unchanged. Regression: treating every
+        active=false record as retired would misclassify both exceptions. Coverage gap: no
+        caller-boundary assertion covered live status precedence. Interface: public MCP
+        get_concept results backed by FakeEVS.
+        """
+        self.evs.concepts = {
+            "C_OBSOLETE": concept("C_OBSOLETE", active=False, conceptStatus="Obsolete_Concept"),
+            "C_DEPRECATED": concept(
+                "C_DEPRECATED", active=False, conceptStatus="Deprecated_Concept"
+            ),
+            "C_RETIRED": concept("C_RETIRED", active=False),
+        }
+
+        results = {
+            code: self.call("get_concept", code=code)[1]
+            for code in ("C_OBSOLETE", "C_DEPRECATED", "C_RETIRED")
+        }
+
+        self.assertEqual(
+            {code: row.get("stage") for code, row in results.items()},
+            {"C_OBSOLETE": "obsolete", "C_DEPRECATED": "deprecated", "C_RETIRED": "retired"},
+        )
+        self.assertTrue(all(row["active"] is False for row in results.values()))
+        self.assertEqual(results["C_OBSOLETE"]["status"], "Obsolete_Concept")
+        self.assertEqual(results["C_DEPRECATED"]["status"], "Deprecated_Concept")
+        self.assertNotIn("status", results["C_RETIRED"])
+        self.assertEqual(len(self.evs.calls), 3)
+        self.assertEqual({call[0] for call in self.evs.calls}, {"get_concept"})
+
+    def test_missing_and_unrecognized_live_statuses_fall_back_to_active_without_warning(self):
+        """Given EVS has missing, unknown, Header_Concept, or Provisional_Concept status,
+        when MCP get_concept returns it, then stage is active, supplied status is unchanged,
+        and no warning is added. Regression: treating unrecognized statuses as errors would
+        omit valid records. Coverage gap: no caller-boundary table covered these fallbacks.
+        Interface: public MCP get_concept results backed by FakeEVS.
+        """
+        self.evs.concepts = {
+            "C_MISSING": concept("C_MISSING", active=True),
+            "C_UNKNOWN": concept("C_UNKNOWN", active=True, conceptStatus="Local_Review"),
+            "C_HEADER": concept("C_HEADER", active=True, conceptStatus="Header_Concept"),
+            "C_PROVISIONAL": concept(
+                "C_PROVISIONAL", active=True, conceptStatus="Provisional_Concept"
+            ),
+        }
+
+        rows = [self.call("get_concept", code=code)[1] for code in self.evs.concepts]
+
+        self.assertEqual([row.get("stage") for row in rows], ["active"] * 4)
+        self.assertNotIn("status", rows[0])
+        self.assertEqual(rows[1]["status"], "Local_Review")
+        self.assertNotIn("warning", rows[1])
+        self.assertEqual(rows[2]["status"], "Header_Concept")
+        self.assertEqual(rows[3]["status"], "Provisional_Concept")
+
+    def test_unknown_non_ncit_status_gets_active_stage_without_extra_reads(self):
+        """Given a live concept has an unknown status,
+        when MCP get_concept returns it, then stage is active and its status is unchanged.
+        Regression: rejecting an unfamiliar status would discard a valid upstream result.
+        Coverage gap: no caller-boundary check covered unknown-status fallback on the live
+        path. Interface: public MCP get_concept results for both status-bearing and
+        status-only records backed by FakeEVS.
+        """
+        self.evs.concepts = {
+            "X1": concept("X1", terminology="other", active=True, conceptStatus="Local_Review"),
+            "X2": {
+                "code": "X2",
+                "name": "Status Only",
+                "terminology": "other",
+                "version": "26.06e",
+                "conceptStatus": "Local_Review",
+            },
+        }
+
+        results = {
+            code: self.call("get_concept", terminology="other", code=code)[1]
+            for code in ("X1", "X2")
+        }
+
+        self.assertEqual(
+            {code: row.get("stage") for code, row in results.items()},
+            {"X1": "active", "X2": "active"},
+        )
+        self.assertIs(results["X1"]["active"], True)
+        self.assertNotIn("active", results["X2"])
+        self.assertEqual(results["X1"]["status"], "Local_Review")
+        self.assertEqual(results["X2"]["status"], "Local_Review")
+        self.assertNotIn("warning", results["X2"])
+        self.assertEqual(
+            self.evs.calls,
+            [
+                ("get_concept", "other_26.06e", "X1"),
+                ("get_concept", "other_26.06e", "X2"),
+            ],
+        )
+
+
 class SuppliedClientTest(ServerFixture):
     def test_a_supplied_client_that_evaluates_false_still_answers(self):
         class EmptyLookingEVS(FakeEVS):

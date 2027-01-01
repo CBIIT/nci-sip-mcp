@@ -25,6 +25,30 @@ def recorded(name):
 
 
 class SchemaTest(ServerFixture):
+    def test_concept_stage_is_optional_and_closed_to_the_four_ncit_values(self):
+        """Given the published get_concept output schema,
+        when stage is absent or supplied, then it is optional and accepts only four stages.
+        Regression: making stage required breaks old/foreign code-only results, while an
+        open enum accepts values the contract does not define. Coverage gap: the published
+        schema previously had no stage contract. Interface: MCP get_concept outputSchema.
+        """
+        validator = self.validators()["get_concept"]
+        schema = validator.schema
+        shapes = [schema["$defs"][shape["$ref"].rsplit("/", 1)[1]] for shape in schema["anyOf"]]
+        concept_shape = next(shape for shape in shapes if "code" in shape["properties"])
+
+        self.assertIn("stage", concept_shape["properties"])
+        self.assertNotIn("stage", concept_shape["required"])
+        self.assertEqual(
+            set(concept_shape["properties"]["stage"]["enum"]),
+            {"retired", "obsolete", "deprecated", "active"},
+        )
+        base = self.result("get_concept", code="C3262")
+        base.pop("stage", None)
+        self.assertTrue(validator.is_valid(base))
+        self.assertTrue(validator.is_valid(base | {"stage": "active"}))
+        self.assertFalse(validator.is_valid(base | {"stage": "unknown"}))
+
     def test_truncation_schema_rejects_unknown_bounds_and_fields_on_complete_results(self):
         validator = self.validators()["get_concept_hierarchy"]
         complete = {"nodes": [], "truncation": {"occurred": False}}
