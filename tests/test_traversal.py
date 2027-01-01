@@ -313,6 +313,30 @@ class TraversalTest(unittest.TestCase):
 
         self.assertEqual(pairs(result), [("C1", "C2")])
 
+    def test_relations_with_different_qualifiers_or_evidence_remain_distinct(self):
+        rows = [
+            related("Has_Finding", "C2")
+            | {"qualifiers": [{"type": "Q1"}], "evidence": [{"source": "E1"}]},
+            related("Has_Finding", "C2")
+            | {"qualifiers": [{"type": "Q2"}], "evidence": [{"source": "E1"}]},
+            related("Has_Finding", "C2")
+            | {"qualifiers": [{"type": "Q1"}], "evidence": [{"source": "E2"}]},
+        ]
+        result = walk(
+            complete_graph(FakeEVS([concept("C1", roles=rows)])),
+            max_depth=1,
+            edge_types=["role"],
+        )
+
+        self.assertEqual(
+            [(edge.provenance.qualifiers, edge.provenance.evidence) for edge in result.edges],
+            [
+                ([{"type": "Q1"}], [{"source": "E1"}]),
+                ([{"type": "Q2"}], [{"source": "E1"}]),
+                ([{"type": "Q1"}], [{"source": "E2"}]),
+            ],
+        )
+
     def test_an_assertion_found_from_both_of_its_concepts_is_emitted_once(self):
         client = FakeEVS(
             [
@@ -371,11 +395,33 @@ class TraversalTest(unittest.TestCase):
         self.assertEqual(far_origin.direction, "in")
         self.assertIn("C2", far_origin.source_uri)
 
+    def test_distinct_inverse_qualifiers_survive_a_bare_forward_relation(self):
+        inverse_rows = [
+            related("Has_Finding", "C1") | {"qualifiers": [{"type": qualifier}]}
+            for qualifier in ("Q1", "Q2")
+        ]
+        client = FakeEVS(
+            [
+                concept("C1", roles=[related("Has_Finding", "C2")]),
+                concept("C2", inverseRoles=inverse_rows),
+            ]
+        )
+
+        result = walk(client, direction="both", max_depth=2, edge_types=["role", "inverse_role"])
+
+        self.assertEqual(
+            [edge.provenance.qualifiers for edge in result.edges],
+            [[{"type": "Q1"}], [{"type": "Q2"}]],
+        )
+
     def test_a_dropped_assertion_found_from_both_of_its_concepts_is_counted_once(self):
         client = FakeEVS(
             [
                 concept("C1", roles=[related("Has_Finding", code) for code in ("C2", "C3")]),
-                concept("C2", roles=[related("Has_Finding", "C3")]),
+                concept(
+                    "C2",
+                    roles=[related("Has_Finding", "C3") | {"qualifiers": [{"type": "Q1"}]}],
+                ),
                 concept("C3", inverseRoles=[related("Has_Finding", "C2")]),
             ]
         )

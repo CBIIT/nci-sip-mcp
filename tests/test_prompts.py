@@ -96,6 +96,9 @@ class PromptStepsTest(ServerFixture):
 
         for name in PROMPTS:
             snake = set(re.findall(r"\b[a-z]+(?:_[a-z]+)+\b", self.rendered(name)))
+            if name == "crdc_model_alignment":
+                # This is a dataset name in get_release_alignment, not a tool.
+                snake.discard("ssis_ncit_graph")
             self.assertLessEqual(snake, tools, name)
             self.assertEqual([t for t in PROMPTS[name]["tools"] if t not in tools], [], name)
 
@@ -128,6 +131,28 @@ class PromptStepsTest(ServerFixture):
             "A conceptCode that joins several codes with ':' stands for their combination: do not "
             "call resolve_stored_value with it or with one of its codes",
             self.rendered("crdc_model_alignment"),
+        )
+
+    def test_crdc_alignment_reports_a_different_shared_graph_release(self):
+        text = self.rendered("crdc_model_alignment")
+
+        for name in (
+            "resolve_release",
+            "get_release_alignment",
+            "datasets",
+            "name",
+            "version",
+            "ncit",
+            "ssis_ncit_graph",
+            "intervalDays",
+            "warning",
+        ):
+            self.assertIn(name, text)
+        self.assertIn(
+            "If both versions are present and differ, continue, name both releases, and mark the "
+            "graph dataset and any result from that graph with its reported version. If either "
+            "version is absent, say so.",
+            text,
         )
 
     def test_uscdi_curation_names_the_terminology_and_reads_naturally_without_values(self):
