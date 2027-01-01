@@ -563,7 +563,6 @@ def search_concepts(
     properties. The uncached catalogue shares call budgets. Missing, unreadable or different
     property/value, subset or status echoes return upstream_unavailable, even on empty pages; a
     matching echo does not prove filtering.
-
     `subset` is one NCIt code or `*` (any subset); it is NCIt-only and needs query or the property
     pair. Other terminologies, partial wildcards and lists are invalid_request; expand_value_set
     lists members. Semantic and hybrid rank by meaning from the local NCIt index and support
@@ -575,10 +574,11 @@ def search_concepts(
     read a concept by code for definitions. An archive-built concept with multiple statuses has
     `statuses` in file order, without `status`. Semantic/hybrid provenance has no sourceUri or
     upstream. Pages include totalKnown and nextCursor; pass the cursor back unchanged. Lexical and
-    typeahead keep EVS order without scores. Lexical matchedOn is the highlighted text, not a field
-    name; semantic/hybrid matchedOn names the field and includes a query-local score. Exact
-    preferred names win ties. Lexical/typeahead hits and empty pages include the actual search URL;
-    Other tool URIs are unchanged; cursors bind exact filters and preserve values as supplied.
+    typeahead keep EVS order without scores. Lexical matchedOn is the EVS highlight: matched text,
+    not a field name; query terms are between `<em>` and `</em>`. Semantic/hybrid matchedOn names
+    the field; scores are query-local. Exact preferred names win ties. Lexical/typeahead hits and
+    empty pages name the exact URL in sourceUri with query, type, paging, status and filters. Other
+    tool URIs are unchanged; cursors bind exact filters and preserve values as supplied.
 
     With retired="only", results require the pinned status and active=false; contradictory live EVS
     data returns upstream_unavailable, inconsistent index data internal_error. A first-page wait
