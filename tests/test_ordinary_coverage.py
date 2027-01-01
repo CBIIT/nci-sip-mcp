@@ -60,6 +60,83 @@ def ordinary_coverage_run(root, command, destination=None):
 
 
 class OrdinaryCoverageTest(unittest.TestCase):
+    def test_workflow_pdm_stand_in_forwards_explicit_caller_pythonpath(self):
+        """Model the pinned PDM's pass-through behavior without claiming to run that PDM."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            source = root / "src"
+            source.mkdir()
+            (source / "example.py").write_text("def child():\n    return 'caller-path-visible'\n")
+            project = create_project(root / "project")
+
+            pins = [
+                line.split()
+                for line in (ROOT / "container/pdm-bootstrap-requirements.txt")
+                .read_text()
+                .splitlines()
+                if line.startswith("pdm==")
+            ]
+            self.assertEqual(len(pins), 1)
+            self.assertEqual(pins[0][1:], ["\\"])
+            self.assertRegex(pins[0][0], r"^pdm==[0-9]+\.[0-9]+\.[0-9]+$")
+            pinned_version = pins[0][0].removeprefix("pdm==")
+
+            binary = root / "bin"
+            binary.mkdir()
+            stand_in = binary / "pdm"
+            stand_in.write_text(
+                f"#!{sys.executable}\n"
+                "import os\n"
+                "import sys\n"
+                "if sys.argv[1:] == ['--version']:\n"
+                f"    print('PDM, version {pinned_version}')\n"
+                "    raise SystemExit(0)\n"
+                "args = sys.argv[1:]\n"
+                "if not args or args.pop(0) != 'run':\n"
+                "    raise SystemExit('stand-in only models pdm run')\n"
+                "while args and args[0] in ('--project', '--working-dir'):\n"
+                "    del args[:2]\n"
+                "if not args:\n"
+                "    raise SystemExit('missing child command')\n"
+                "os.execvpe(args[0], args, os.environ)\n"
+            )
+            stand_in.chmod(0o755)
+            environment = {
+                "PATH": os.pathsep.join(
+                    (str(binary), str(Path(sys.executable).parent), os.environ.get("PATH", ""))
+                ),
+                "PYTHONPATH": str(source),
+            }
+
+            reported_version = subprocess.run(  # noqa: S603 - generated local PDM stand-in.
+                [str(stand_in), "--version"],
+                env=environment,
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+            self.assertEqual(
+                (reported_version.returncode, reported_version.stdout.strip()),
+                (0, f"PDM, version {pinned_version}"),
+                reported_version.stderr,
+            )
+
+            result = pdm_run(
+                "python",
+                "-c",
+                "import example; print(example.__file__); print(example.child())",
+                timeout=10,
+                project=project,
+                environment=environment,
+            )
+
+        self.assertEqual(
+            (result.returncode, result.stdout.splitlines()),
+            (0, [str(source / "example.py"), "caller-path-visible"]),
+            result.stderr,
+        )
+
     def test_ordinary_commands_keep_combined_child_data_in_owned_scratch(self):
         for command, domain in (("test", "unit"), ("acceptance-selftest", "harness")):
             with self.subTest(command=command), tempfile.TemporaryDirectory() as directory:
