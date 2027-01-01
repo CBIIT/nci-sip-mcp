@@ -41,6 +41,7 @@ _NCIT_ONTOLOGY = "http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl"
 _DC = "{http://purl.org/dc/elements/1.1/}"
 _ZIP_TYPES = frozenset({"application/zip", "application/x-zip-compressed"})
 _SUPPORTED_COMPRESSION = frozenset({zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED})
+_XSD_BOOLEAN_DATATYPE = "http://www.w3.org/2001/XMLSchema#boolean"
 _XSD_BOOLEAN = {"true": True, "1": True, "false": False, "0": False}
 _CHUNK = 1024 * 1024
 _MONTHS = (
@@ -405,6 +406,8 @@ def _deprecated(node: ElementTree.Element, record: FileRecord) -> None:
     if not elements:
         return
     element = elements[0]
+    if element.get(f"{_RDF}datatype") != _XSD_BOOLEAN_DATATYPE:
+        raise _unreadable("a class has an invalid owl:deprecated datatype")
     value = (element.text or "").strip()
     if value not in _XSD_BOOLEAN:
         raise _unreadable("a class has an invalid owl:deprecated boolean")
