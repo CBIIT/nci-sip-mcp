@@ -82,9 +82,17 @@ class FailureEvidenceTest(unittest.TestCase):
             caller_pythonpath = str(Path(directory).resolve() / "caller path")
             work = create_project(Path(directory).resolve() / "work", pyproject=SUBJECT)
             environment = {**os.environ, "LEAK": CANARY, "PYTHONPATH": caller_pythonpath}
-            result, text = launch_with_evidence(
-                "python", "-c", code, cwd=work, timeout=120, environment=environment
-            )
+            launched_argv = []
+
+            class CapturedPopen(subprocess.Popen):
+                def __init__(self, args, *positional, **keywords):
+                    launched_argv.append(list(args))
+                    super().__init__(args, *positional, **keywords)
+
+            with patch.object(subprocess, "Popen", CapturedPopen):
+                result, text = launch_with_evidence(
+                    "python", "-c", code, cwd=work, timeout=120, environment=environment
+                )
             fields = evidence_fields(text)
             self.assertEqual(
                 (result.returncode, result.stdout.strip()), (3, "seen absent"), result.stderr
@@ -97,6 +105,11 @@ class FailureEvidenceTest(unittest.TestCase):
             self.assertEqual(fields.get("stderr"), result.stderr, text)
             project = fields.get("project")
             self.assertEqual(
+                launched_argv[0][launched_argv[0].index("--env") + 1],
+                f"PYTHONPATH={caller_pythonpath}",
+                text,
+            )
+            self.assertEqual(
                 fields.get("argv"),
                 [
                     shutil.which("pdm"),
@@ -106,13 +119,14 @@ class FailureEvidenceTest(unittest.TestCase):
                     "--working-dir",
                     str(work),
                     "--env",
-                    f"PYTHONPATH={caller_pythonpath}",
+                    "PYTHONPATH=[redacted]",
                     "python",
                     "-c",
                     code,
                 ],
                 text,
             )
+            self.assertNotIn(caller_pythonpath, text)
             start, end = (datetime.fromisoformat(fields[name]) for name in ("started", "ended"))
             self.assertLessEqual(start, end)
             self.assertEqual(start.utcoffset().total_seconds(), 0)
@@ -357,7 +371,9 @@ class Inner(unittest.TestCase):
 """
 
 
-def run_nested_junit_session(directory: Path) -> tuple[subprocess.CompletedProcess[str], str]:
+def run_nested_junit_session(
+    directory: Path, caller_pythonpath: str | None = None
+) -> tuple[subprocess.CompletedProcess[str], str]:
     """Run a nested `pdm run test` session in an owned project; return it and its JUnit report.
 
     The pytest flags are those `pdm run test` and the CI unit job pass (pyproject.toml's `test`
@@ -384,7 +400,11 @@ def run_nested_junit_session(directory: Path) -> tuple[subprocess.CompletedProce
         "faulthandler_timeout=60",
         project=inner,
         timeout=600,
-        environment={**os.environ, "COVERAGE_FILE": str(owned_coverage)},
+        environment={
+            **os.environ,
+            "COVERAGE_FILE": str(owned_coverage),
+            **({"PYTHONPATH": caller_pythonpath} if caller_pythonpath is not None else {}),
+        },
     )
     return result, report.read_text()
 
@@ -392,9 +412,12 @@ def run_nested_junit_session(directory: Path) -> tuple[subprocess.CompletedProce
 class JunitReportTest(unittest.TestCase):
     def test_failed_launches_keep_their_evidence_in_the_projects_junit_report(self):
         with tempfile.TemporaryDirectory() as directory:
-            result, text = run_nested_junit_session(Path(directory).resolve())
+            root = Path(directory).resolve()
+            caller_pythonpath = str(root / "caller path")
+            result, text = run_nested_junit_session(root, caller_pythonpath)
             self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertNotIn(CANARY, text)
+        self.assertNotIn(caller_pythonpath, text)
         cases = {
             case.get("name"): "".join(
                 part.text or ""
