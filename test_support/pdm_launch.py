@@ -103,9 +103,13 @@ def pdm_run(
     PDM decides, relative to the owned project.
     """
     working = [] if cwd is None else ["--working-dir", str(cwd)]
+    source = os.environ if environment is None else environment
+    # PDM 2.30 filters inherited PYTHONPATH; --env forwards the owned project's import root.
+    pythonpath = ["--env", f"PYTHONPATH={source['PYTHONPATH']}"] if "PYTHONPATH" in source else []
     return pdm_command(
         "run",
         *working,
+        *pythonpath,
         *command,
         timeout=timeout,
         cwd=cwd,
