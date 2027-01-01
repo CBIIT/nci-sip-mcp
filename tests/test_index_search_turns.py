@@ -1,5 +1,6 @@
 """Index searches run one at a time, inside the elapsed-time budget of their own call."""
 
+import base64
 import io
 import json
 import os
@@ -13,11 +14,14 @@ from unittest.mock import patch
 
 from index_cases import inactive_build
 
-from fakes import concept
+from fakes import concept, release
 from nci_sip_mcp.bounds import deadline_scope
 from nci_sip_mcp.cli import main
 from nci_sip_mcp.context import HashingEmbeddingProvider
+from nci_sip_mcp.indexing import SemanticIndex
+from nci_sip_mcp.invocation import IndexCompatibilityError, IndexStateError
 from nci_sip_mcp.registry import invoke
+from nci_sip_mcp.release_selection import SessionRelease, session_scope
 from test_server import ServerFixture, pinned
 
 WAIT = 10
@@ -130,7 +134,13 @@ class IndexSearchTurnTest(ServerFixture):
         self.assertTrue(is_error, json.dumps(body))
         self.assertEqual(body["error"]["code"], "upstream_unavailable")
 
-    def test_a_search_waiting_for_its_turn_does_not_answer_from_a_replacement_build(self):
+    def test_a_first_page_waiting_for_its_turn_uses_a_same_release_replacement(self):
+        """A waiting no-cursor page uses the replacement build when it still serves the pin.
+
+        Returning cursor_expired for a first page would discard an answerable search; older tests
+        cover expiration only for continuations. This deterministic MCP search boundary holds the
+        search turn with Events and checks replacement records, provenance, and cursor build.
+        """
         provider = self.context.embedding_provider = PausedProvider()
         waiting_for_turn = threading.Event()
         turn = Lock()
@@ -159,7 +169,11 @@ class IndexSearchTurnTest(ServerFixture):
             try:
                 self.assertTrue(waiting_for_turn.wait(WAIT))
                 replacement = inactive_build(
-                    self.local_index, [concept("C9", "Replacement", active=True)]
+                    self.local_index,
+                    [
+                        concept(f"C{i}", f"Neoplasm replacement {i}", active=True)
+                        for i in range(100, 111)
+                    ],
                 )
                 self.local_index.activate(replacement.build_id)
             finally:
@@ -167,18 +181,123 @@ class IndexSearchTurnTest(ServerFixture):
             self.assertEqual(len(running.result(WAIT)["results"]), 1)
             result = waiting.result(WAIT)
 
-        self.assertIn("error", result, result)
-        self.assertEqual(result["error"]["code"], "cursor_expired", result)
+        self.assertNotIn("error", result, result)
+        self.assertEqual(result["totalKnown"], 11, result)
+        self.assertEqual(len(result["results"]), 10)
+        names = {hit["concept"]["name"] for hit in result["results"]}
+        self.assertEqual(len(names), 10)
+        self.assertTrue(all(name.startswith("Neoplasm replacement ") for name in names))
+        self.assertTrue(
+            all(
+                hit["concept"]["provenance"]["release"]["identifier"] == "26.06e"
+                and hit["concept"]["provenance"]["servedBy"] == "index"
+                for hit in result["results"]
+            )
+        )
+        cursor = json.loads(base64.urlsafe_b64decode(result["nextCursor"]))
+        self.assertEqual(cursor["build"], replacement.build_id)
+
+    def test_a_first_page_retries_after_same_release_engine_state_failure(self):
+        """A state failure after same-release activation retries once and returns replacement data.
+
+        A regression that surfaces the stale-engine error instead of retrying, or retries against
+        the previous build, breaks the first-page contract. Existing turn tests cover activation
+        while queued, not an engine state failure; the registered MCP search result is the boundary.
+        """
+        replacement = inactive_build(
+            self.local_index, [concept("C9", "Neoplasm replacement", active=True)]
+        )
+        find_page = SemanticIndex.search_page
+        attempts = []
+
+        def replace_then_fail_once(index, *args, **kwargs):
+            attempts.append(1)
+            if len(attempts) == 1:
+                self.local_index.activate(replacement.build_id)
+                raise IndexStateError("The original search snapshot is no longer active")
+            return find_page(index, *args, **kwargs)
+
+        with patch.object(SemanticIndex, "search_page", replace_then_fail_once):
+            result = self.search("Neoplasm")
+
+        self.assertNotIn("error", result, result)
+        self.assertEqual(len(attempts), 2)
+        self.assertEqual(result["totalKnown"], 1)
+        self.assertEqual(result["results"][0]["concept"]["code"], "C9")
+        self.assertEqual(result["results"][0]["concept"]["name"], "Neoplasm replacement")
+
+    def test_a_first_page_stops_after_a_second_engine_failure(self):
+        """A failed first retry is returned after exactly two attempts.
+
+        Retrying indefinitely or converting a second engine failure into success would hide a
+        persistent fault. Existing tests do not bound first-page engine retries; this MCP search
+        boundary verifies both the attempt count and the caller-visible error.
+        """
+        replacement = inactive_build(
+            self.local_index, [concept("C9", "Neoplasm replacement", active=True)]
+        )
+        attempts = []
+
+        def fail_twice(index, *args, **kwargs):
+            attempts.append(1)
+            if len(attempts) == 1:
+                self.local_index.activate(replacement.build_id)
+                raise IndexCompatibilityError("The original search snapshot is incompatible")
+            raise IndexStateError("The replacement search also failed")
+
+        with patch.object(SemanticIndex, "search_page", fail_twice):
+            result = self.search("Neoplasm")
+
+        self.assertEqual(len(attempts), 2)
+        self.assertEqual(result["error"]["code"], "internal_error")
         self.assertNotIn("results", result)
 
-    def test_cli_search_without_release_keeps_the_release_selected_before_waiting(self):
+    def test_a_session_keeps_its_implicit_release_when_another_release_activates(self):
+        """A session's implicit release stays promised when the active index moves on.
+
+        Switching this session to a different release would mix an answer from a release it never
+        selected, while advising a rebuild of the old release sends callers backward. Existing
+        coverage tests release pinning generally, not indexed search; this registered search
+        boundary requires release_mismatch and advice to restart or begin a new session.
+        """
+        arguments = {"terminology": "ncit", "query": "Neoplasm", "mode": "semantic"}
+        with session_scope(SessionRelease()):
+            first = invoke(self.context, "search_concepts", **arguments)
+            self.assertEqual(
+                first["results"][0]["concept"]["provenance"]["release"]["identifier"],
+                "26.06e",
+            )
+            replacement = inactive_build(
+                self.local_index,
+                [concept("C9", "Neoplasm in new release", version="26.07e", active=True)],
+            )
+            self.local_index.activate(replacement.build_id)
+            self.evs.release = release("26.07e")
+            result = invoke(self.context, "search_concepts", **arguments)
+
+        self.assertEqual(result["error"]["code"], "release_mismatch")
+        self.assertEqual(
+            result["error"]["details"],
+            {"requested": "26.06e", "served": ["26.07e"], "source": "index"},
+        )
+        message = result["error"]["message"].lower()
+        self.assertTrue(
+            "restart the search" in message or "start a new session" in message,
+            message,
+        )
+
+    def test_sessionless_cli_search_uses_the_release_activated_while_it_waited(self):
+        """A sessionless CLI first page resolves the new release after waiting for its search turn.
+
+        Reusing an unpromised stale per-call pin would wrongly reject an answerable request. The
+        former CLI test expected that mismatch; this deterministic CLI boundary now checks the
+        replacement release's record and provenance after an Event-coordinated activation.
+        """
         provider = self.context.embedding_provider = PausedProvider()
         waiting_for_turn = threading.Event()
         turn = Lock()
         observed_acquires = 0
         acquire_lock = Lock()
-        (selected_release,) = self.local_index.get_active_manifest().releases
-        requested_release = selected_release.version
         replacement_release = "26.07e"
 
         class ObservedTurn:
@@ -207,22 +326,23 @@ class IndexSearchTurnTest(ServerFixture):
                     [concept("C3262", "Neoplasm after activation", version=replacement_release)],
                 )
                 self.local_index.activate(replacement.build_id)
+                self.evs.release = release(replacement_release)
             finally:
                 provider.release.set()
             self.assertEqual(len(running.result(WAIT)["results"]), 1)
             status, result, stderr = waiting.result(WAIT)
 
-        self.assertEqual(status, 1, (result, stderr))
-        self.assertEqual(result["error"]["code"], "release_mismatch", result)
+        self.assertEqual(status, 0, (result, stderr))
+        self.assertEqual(result["hits"][0]["concept"]["code"], "C3262")
         self.assertEqual(
-            result["error"]["details"],
-            {
-                "requested": requested_release,
-                "served": [replacement_release],
-                "source": "index",
-            },
+            result["hits"][0]["concept"]["preferred_name"], "Neoplasm after activation"
         )
-        self.assertNotIn("hits", result)
+        self.assertEqual(
+            result["hits"][0]["concept"]["provenance"]["release"]["identifier"],
+            replacement_release,
+        )
+        self.assertEqual(result["hits"][0]["concept"]["provenance"]["servedBy"], "index")
+        self.assertEqual(stderr, "")
 
 
 if __name__ == "__main__":
