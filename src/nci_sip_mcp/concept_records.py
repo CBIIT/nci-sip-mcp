@@ -80,7 +80,7 @@ def _section(raw: dict[str, Any], section: str) -> list[Any]:
     return object_list(raw, section)
 
 
-def indexed_search_hit(hit: SearchHit, status: str | None) -> dict[str, Any]:
+def indexed_search_hit(hit: SearchHit, status: str | None) -> Mapping[str, object]:
     if "terminology" not in hit.concept.raw:
         raise EVSResponseError("A stored EVS concept lacks its terminology")
     warnings = [

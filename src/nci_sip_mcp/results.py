@@ -166,7 +166,7 @@ class ConceptProvenance(TypedDict):
     retrievedAt: NotRequired[str]
     correlationId: str
     sourceUri: NotRequired[str]
-    upstream: NotRequired[dict[str, Any]]
+    upstream: NotRequired[dict[str, object]]
     attribution: NotRequired[str]
     registry: NotRequired[RegistryReference]
     graphs: NotRequired[list[GraphReference]]

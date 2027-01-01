@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from functools import partial
 from itertools import batched
@@ -694,10 +695,12 @@ def _indexed_release_error(error: PlatformError) -> PlatformError:
     )
 
 
-def _served_release_hint(details: dict[str, Any]) -> str:
+def _served_release_hint(details: Mapping[str, object]) -> str:
     served = details.get("served")
-    if isinstance(served, list) and served and all(isinstance(version, str) for version in served):
-        return ", ".join(served)
+    if isinstance(served, list) and served:
+        versions = [version for version in served if isinstance(version, str)]
+        if len(versions) == len(served):
+            return ", ".join(versions)
     return "a release the active index serves"
 
 
@@ -774,7 +777,7 @@ def _live_highlight(raw: dict[str, Any], mode: str) -> dict[str, str]:
 
 
 def _search_page(
-    results: list[dict[str, Any]],
+    results: Sequence[Mapping[str, object]],
     total: int,
     arguments: dict[str, Any],
     position: cursors.Position,
