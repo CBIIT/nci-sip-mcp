@@ -852,8 +852,12 @@ class HttpClient:
         attempt = _Attempt(number, controlled=controlled)
         started = time.monotonic()
         try:
+            # urllib's proxy handler rewrites the Request target; retries must start clean.
+            attempt_request = copy(request)
+            attempt_request.headers = dict(request.headers)
+            attempt_request.unredirected_hdrs = dict(request.unredirected_hdrs)
             payload = self._parse(
-                self._exchange(request, path, attempt),
+                self._exchange(attempt_request, path, attempt),
                 path,
                 attempt,
                 json_response,

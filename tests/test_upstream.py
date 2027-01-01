@@ -24,7 +24,7 @@ class ParseUpstreamJsonTest(unittest.TestCase):
         return raised.exception.message
 
     def test_json_content_preserves_values_and_empty_results(self):
-        for value in ({"version": "1"}, [], [{"code": "C1"}], "text", None):
+        for value in ({"version": "1"}, {"score": 0.25}, [], [{"code": "C1"}], "text", None):
             with self.subTest(value=value):
                 self.assertEqual(parse_upstream_json(body(value), "EVS /x"), value)
 
@@ -44,6 +44,16 @@ class ParseUpstreamJsonTest(unittest.TestCase):
 
     def test_text_that_is_not_json(self):
         for payload in (b"", b"not json", b"\xff\xfe\x00"):
+            with self.subTest(payload=payload):
+                self.assertEqual(
+                    self.failure(payload),
+                    "EVS /api/v1/version answered with invalid JSON instead of JSON. "
+                    "Retry later; if it persists, check that the platform's base URL "
+                    "is the right one.",
+                )
+
+    def test_exponents_that_overflow_to_nonfinite_values_are_refused_as_invalid_json(self):
+        for payload in (b"1e400", b'{"value": 1e400}'):
             with self.subTest(payload=payload):
                 self.assertEqual(
                     self.failure(payload),

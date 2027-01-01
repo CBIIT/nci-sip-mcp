@@ -9,6 +9,7 @@ caller parses such a body as content.
 from __future__ import annotations
 
 import json
+import math
 from typing import Any
 
 from .errors import PlatformError
@@ -60,9 +61,16 @@ def _refused_constant(name: str) -> None:
     raise ValueError(f"{name} is not JSON")
 
 
+def _finite_float(value: str) -> float:
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError("number is outside the finite JSON range")
+    return number
+
+
 def decode_upstream_json(payload: bytes) -> Any:
     """Apply the same JSON syntax rules before interpreting any platform envelope."""
-    return json.loads(payload, parse_constant=_refused_constant)
+    return json.loads(payload, parse_constant=_refused_constant, parse_float=_finite_float)
 
 
 def parse_upstream_json(payload: bytes, source: str) -> Any:
@@ -74,7 +82,7 @@ def parse_upstream_json(payload: bytes, source: str) -> Any:
     try:
         data = decode_upstream_json(payload)
     except (ValueError, RecursionError) as exc:
-        # ValueError: bad JSON, NaN, bad UTF-8 or an integer over the configured digit limit
+        # ValueError: bad JSON, non-finite numbers, bad UTF-8 or oversized integers
         what = "an HTML page" if payload.lstrip().startswith(b"<") else "invalid JSON"
         raise PlatformError(
             "upstream_unavailable",
