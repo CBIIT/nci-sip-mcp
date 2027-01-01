@@ -1,10 +1,14 @@
 """Index searches run one at a time, inside the elapsed-time budget of their own call."""
 
 import base64
+import io
 import json
+import os
+import sys
 import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import redirect_stderr, redirect_stdout
 from threading import Lock
 from unittest.mock import patch
 
@@ -12,6 +16,7 @@ from index_cases import inactive_build
 
 from fakes import concept, release
 from nci_sip_mcp.bounds import deadline_scope
+from nci_sip_mcp.cli import main
 from nci_sip_mcp.context import HashingEmbeddingProvider
 from nci_sip_mcp.indexing import SemanticIndex
 from nci_sip_mcp.invocation import IndexCompatibilityError, IndexStateError
@@ -49,6 +54,19 @@ class IndexSearchTurnTest(ServerFixture):
         arguments = pinned(query=query, mode="semantic")
         with deadline_scope(seconds):
             return invoke(self.context, "search_concepts", **arguments)
+
+    def cli_search_without_release(self):
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with (
+            patch.object(sys, "argv", ["nci-sip-mcp", "search", "Neoplasm", "--mode", "vector"]),
+            patch.dict(os.environ, {"NCI_SIP_DATA_DIR": str(self.settings.data_dir)}, clear=True),
+            patch("nci_sip_mcp.cli.Context", return_value=self.context),
+            patch("nci_sip_mcp.cli.configure_logging"),
+            redirect_stdout(stdout),
+            redirect_stderr(stderr),
+        ):
+            status = main()
+        return status, json.loads(stdout.getvalue()), stderr.getvalue()
 
     def test_a_search_waits_for_the_running_one_only_within_its_own_deadline(self):
         provider = self.context.embedding_provider = PausedProvider()
@@ -267,6 +285,64 @@ class IndexSearchTurnTest(ServerFixture):
             "restart the search" in message or "start a new session" in message,
             message,
         )
+
+    def test_sessionless_cli_search_uses_the_release_activated_while_it_waited(self):
+        """A sessionless CLI first page resolves the new release after waiting for its search turn.
+
+        Reusing an unpromised stale per-call pin would wrongly reject an answerable request. The
+        former CLI test expected that mismatch; this deterministic CLI boundary now checks the
+        replacement release's record and provenance after an Event-coordinated activation.
+        """
+        provider = self.context.embedding_provider = PausedProvider()
+        waiting_for_turn = threading.Event()
+        turn = Lock()
+        observed_acquires = 0
+        acquire_lock = Lock()
+        replacement_release = "26.07e"
+
+        class ObservedTurn:
+            def acquire(self, timeout=-1):
+                nonlocal observed_acquires
+                with acquire_lock:
+                    observed_acquires += 1
+                    if observed_acquires == WAITING_SEARCH_ACQUIRE:
+                        waiting_for_turn.set()
+                return turn.acquire(timeout=timeout)
+
+            def release(self):
+                turn.release()
+
+        with (
+            patch("nci_sip_mcp.index_adapter._search_turn", ObservedTurn()),
+            ThreadPoolExecutor(max_workers=2) as pool,
+        ):
+            running = pool.submit(self.search, "slow")
+            self.assertTrue(provider.entered.wait(WAIT))
+            waiting = pool.submit(self.cli_search_without_release)
+            try:
+                self.assertTrue(waiting_for_turn.wait(WAIT))
+                replacement = inactive_build(
+                    self.local_index,
+                    [concept("C3262", "Neoplasm after activation", version=replacement_release)],
+                )
+                self.local_index.activate(replacement.build_id)
+                self.evs.release = release(replacement_release)
+            finally:
+                provider.release.set()
+            self.assertEqual(len(running.result(WAIT)["results"]), 1)
+            status, result, stderr = waiting.result(WAIT)
+
+        self.assertEqual(status, 0, (result, stderr))
+        self.assertEqual(result["hits"][0]["concept"]["code"], "C3262")
+        self.assertEqual(
+            result["hits"][0]["concept"]["preferred_name"], "Neoplasm after activation"
+        )
+        self.assertEqual(
+            result["hits"][0]["concept"]["provenance"]["release"]["identifier"],
+            replacement_release,
+        )
+        self.assertEqual(result["hits"][0]["concept"]["provenance"]["servedBy"], "index")
+        self.assertEqual(stderr, "")
 
 
 if __name__ == "__main__":
