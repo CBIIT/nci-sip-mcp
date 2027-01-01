@@ -159,7 +159,8 @@ The registry derives adapter parameters from handler signatures; closed choices 
 | `handlers.py` | Validates inputs, orchestrates use cases, pins EVS requests to the configured release channel, enforces index compatibility and implements lookup fallback. Owns tool contracts and pinned resource content; absent and mismatched indexes are explicit errors. | `context.py`, release, traversal, `indexing.py` |
 | `catalogue.py` | Reads release-pinned roles and associations once per call, validates row identities and the configured terminology-specific exclusion set, and projects relationship records with polarity by code. Missing exclusions fail the listing and neighborhood call with internal_error and missingCodes; no startup reads or cross-call cache. | EVS client, models, configuration |
 | `cursor.py` | Encodes continuation positions with applied arguments, index identity or an ordered caDSR list fingerprint. Validates cursor structure before discovery; release checks bind the independently selected release, and caDSR continuations compare item identities/order after refetching. | standard library, errors |
-| `content.py` | Implements the EVS content surface at the effective release, projects spec concept/node/edge records, and explicitly refuses unsupported Phase 2 options. Reuses fetched graph payloads and batches missing node status reads within the traversal request budget. Indexed search checks the requested release inside its read transaction. | `context.py`, index, traversal, release, validation |
+| `content.py` | Implements the EVS content surface at the effective release, orchestrates search and cursors, and explicitly refuses unsupported Phase 2 options. Reuses fetched graph payloads and batches missing node status reads within the traversal request budget. Indexed search keeps record-local warnings with hits and preserves the source-reported `totalKnown`. | `concept_records.py`, `context.py`, index, traversal, release, validation |
+| `concept_records.py` | Projects EVS and indexed concepts with upstream fields, status, sections and per-concept warnings; omits a missing stored retrieval time without substituting one. | `context.py`, `evs.py`, `models.py`, `release.py`, `validation.py` |
 | `invocation.py` | Converts expected failures inside the audit correlation context through the single error-code table, preserving declared details and next steps. It words nothing per tool: the raisers own their messages (for example, the matcher's timeout). IndexStorageError uses its safe message and a private typed-file diagnostic, not its exception prose. `error_record` serialises an embedded expected failure without a call_failed warning; storage diagnostics still apply. Unexpected exceptions propagate. | `errors.py`, upstream and domain exceptions |
 | `upstream.py` | Parses an upstream response body as JSON content, and classifies a failure that arrived as a success (an HTML page, a webMethods `apiResponse` envelope of type `E` or `A`, a FHIR `OperationOutcome` error, invalid JSON) as `upstream_unavailable` before any caller sees it. | `errors.py` |
 | `request_policy.py` | Explicit HTTP policy protocols, constructor-captured scopes and private immutable raw exchanges. Providers own request snapshots and bounded I/O; this interface activates no transport policy by default. | Python `contextvars`, `dataclasses`, `typing`, `validation.py` |
@@ -621,10 +622,11 @@ snapshots in the same transaction and deletes them after the commit. Distributio
    the exact NCIt index and requires the optional NumPy `index` extra. EVS-only selectors
    are refused before release/index work, with both word-search and client membership routes.
 2. Both callers use `IndexPort.search_page`. `LocalIndexAdapter` validates the search and
-   converts records. It checks the source, release and cursor build of the active manifest before
-   the query is embedded, and again on the manifest of the page, because the active build can
-   change between. If the build of a search is removed meanwhile, which takes two activations,
-   the search fails with an error that asks for a retry. The package verifies the embedding model and that the build was admitted, and
+   converts records. A first page selects the active build when it obtains the search turn and
+   verifies the returned manifest. A cursor continuation remains bound to its cursor's build.
+   If an unpinned command-line search sees the release change while it waits, it uses the active
+   release at its turn. A first-page engine-state failure caused by a same-release build
+   replacement retries once on that replacement. The package verifies the embedding model and that the build was admitted, and
    counts the rows of a build before its first use by a handle. Each returned concept must hold an
    EVS payload of the manifest's terminology and release. Package events reach audit through an
    injected callback.
@@ -639,9 +641,11 @@ snapshots in the same transaction and deletes them after the commit. Distributio
    case-insensitively after Unicode NFC and whitespace collapsing, scores 1 and wins
    ties before other concepts. Code orders remaining ties, including ties at a partition
    boundary. `totalKnown` counts all matches after the index retirement filter, in the same
-   snapshot as the page and manifest. The MCP layer checks retirement-state consistency only for
-   returned hits, after the index has selected the page and computed the count; it does not scan
-   other matches before returning `totalKnown`. With that filter, scores are scaled over the
+   snapshot as the page and manifest. The MCP layer preserves returned hits when a concept's
+   retirement status and `active` flag disagree, with a warning on that concept; it does not scan
+   other matches before returning `totalKnown`. A missing or blank stored retrieval time is omitted from that
+   concept's provenance with a warning, never replaced by the current time. With that filter,
+   scores are scaled over the
    concepts that pass it. Retired-only selection uses the pinned terminology's
    advertised status; an unsupported selection is invalid, never silently unfiltered.
 5. Ranked `SearchHit` objects are returned. Each hit's concept carries its provenance
@@ -799,7 +803,9 @@ Each mapping names the exact maps request and the separately read map-set origin
 grounding also retains that GDC origin in its joined provenance. No term-search paging remains.
 Standalone concept lookup and grounding graph uses, GDC mappings, matching items and traversal
 records take `retrievedAt` after their producing response. Separate reads can have different
-timestamps; a reused match keeps its original timestamp. Standalone lookup cursors exclude
+timestamps; a reused match keeps its original timestamp. A cached concept with a missing or blank stored
+retrieval time omits `retrievedAt` and carries a warning rather than being assigned a new time.
+Standalone lookup cursors exclude
 read times from their content identity. Traversal records carry the response URL and timestamp
 together; nodes retain both from their first arrival.
 Each item is given its envelope where it is built: `NcitConcept.provenance` for a

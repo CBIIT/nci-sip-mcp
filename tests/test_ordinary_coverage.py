@@ -73,7 +73,7 @@ class OrdinaryCoverageTest(unittest.TestCase):
             binary.mkdir()
             stand_in = binary / "pdm"
             stand_in.write_text(
-                f"#!{sys.executable}\n"
+                "#!/usr/bin/env python\n"
                 "import os\n"
                 "import sys\n"
                 "args = sys.argv[1:]\n"

@@ -2,15 +2,19 @@
 
 ## Changes for users
 
-Retired-only indexed searches reject a returned hit whose status says retired while its active flag
-says otherwise. Validation is page-scoped; the search does not scan every matching concept before
-reporting `totalKnown`. A first-page search without a cursor that waits for its turn pins the release
-selected before the wait: it returns `cursor_expired` if only the build changed, and
-`release_mismatch` if the release changed. Continuations remain pinned to their existing build.
+Retired-only search results keep a concept whose status and `active` flag conflict, preserve both
+values, and attach a warning to that concept instead of discarding the page. Validation remains
+page-scoped; the search does not scan every matching concept before reporting `totalKnown`. A
+first-page indexed search uses the build active when it gets its turn if that build serves the
+selected release. An implicit release resolved for an MCP call stays pinned while queued; if the
+index no longer holds it, `release_mismatch` advises retrying with a release the index serves. A
+command-line search with no release uses the release active at its turn. If a same-release build
+replaces the index after an engine-state failure, the search retries once on the new build;
+continuations remain pinned to their existing build.
 
-A stored record without a nonblank retrieval time now returns an index error instead of being
-assigned the current time. A caller-supplied hierarchy or neighborhood code containing a comma is
-rejected before contacting the EVS (Enterprise Vocabulary Services) API.
+A stored record with a missing or blank retrieval time is returned without `retrievedAt` and with a warning on
+that concept, never with the current time. A caller-supplied hierarchy or neighborhood code
+containing a comma is rejected before contacting the EVS (Enterprise Vocabulary Services) API.
 
 ## Upgrade
 

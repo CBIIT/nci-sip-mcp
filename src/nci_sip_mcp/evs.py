@@ -417,6 +417,8 @@ def normalize_concept(
     release_date: str | None,
     source: str,
     retrieved_at: str | None = None,
+    *,
+    use_current_time: bool = True,
 ) -> NcitConcept:
     # verify_content has already matched terminology and version with the call's release.
     terminology: str = raw["terminology"]
@@ -428,7 +430,7 @@ def normalize_concept(
         terminology=terminology,
         release_version=raw["version"],
         release_date=release_date,
-        retrieved_at=retrieved_at or utc_now_iso(),
+        retrieved_at=retrieved_at or (utc_now_iso() if use_current_time else None),
         source=source,
         evidence=_evidence(raw),
         raw=raw,

@@ -16,7 +16,7 @@ from pathlib import PurePath
 from typing import Any
 
 from .errors import PlatformError, call_correlation_id
-from .results import _ProvenanceFields
+from .results import ConceptProvenance, ReleaseReference, _ProvenanceFields
 from .validation import Polarity, ProvenanceSource, ServedBy
 
 _fixture_upstream: ContextVar[bool] = ContextVar("fixture_upstream", default=False)
@@ -257,24 +257,53 @@ class NcitConcept:
     terminology: str
     release_version: str
     release_date: str | None
-    retrieved_at: str
+    retrieved_at: str | None
     source: str
     evidence: dict[str, object] = field(default_factory=dict)
     raw: dict[str, object] = field(default_factory=dict)
     origin: dict[str, str] | None = None
 
-    def provenance(self, source_uri: str | None) -> ProvenanceEnvelope:
+    def provenance(self, source_uri: str | None) -> ConceptProvenance:
         surface, served_by = _ORIGINS[self.source]
-        return ProvenanceEnvelope(
-            release=release_ref(self.terminology, self.release_version, self.release_date),
-            source=surface,
-            served_by=served_by,
-            retrieved_at=self.retrieved_at,
-            correlation_id=call_correlation_id(),
-            source_uri=source_uri if served_by != "index" else None,
-            upstream=upstream_origin(self.raw) if served_by != "index" else None,
-            origin=self.origin,
-        )
+        served_by = "fixture" if served_by == "live" and _fixture_upstream.get() else served_by
+        data: ConceptProvenance = {
+            "release": self._release_reference(),
+            "source": surface,
+            "servedBy": served_by,
+            "correlationId": call_correlation_id(),
+        }
+        self._set_provenance_fields(data, source_uri, served_by)
+        self._set_provenance_origins(data, served_by)
+        return data
+
+    def _release_reference(self) -> ReleaseReference:
+        data: ReleaseReference = {
+            "terminology": self.terminology,
+            "identifier": self.release_version,
+        }
+        if self.release_date:
+            data["date"] = self.release_date
+        return data
+
+    def _set_provenance_fields(
+        self, data: ConceptProvenance, source_uri: str | None, served_by: str
+    ) -> None:
+        if self.retrieved_at is not None and self.retrieved_at.strip():
+            data["retrievedAt"] = self.retrieved_at
+        if source_uri and served_by != "index":
+            data["sourceUri"] = source_uri
+
+    def _set_provenance_origins(self, data: ConceptProvenance, served_by: str) -> None:
+        upstream = upstream_origin(self.raw) if served_by != "index" else {}
+        if upstream:
+            data["upstream"] = upstream
+        if self.origin:
+            if "archive" in self.origin:
+                data["archive"] = self.origin["archive"]
+            if "member" in self.origin:
+                data["member"] = self.origin["member"]
+            if "sha256" in self.origin:
+                data["sha256"] = self.origin["sha256"]
 
     def to_dict(self, source_uri: str | None, include_raw: bool = False) -> dict[str, Any]:
         """The concept as an item of a result: its provenance replaces the release fields.
@@ -288,12 +317,20 @@ class NcitConcept:
             "source_vocabulary": self.source_vocabulary,
             "terminology": self.terminology,
             "evidence": self.evidence,
-            "provenance": self.provenance(source_uri).to_dict(),
+            "provenance": self.provenance(source_uri),
         }
         if isinstance(self.raw.get("active"), bool):
             data["active"] = self.raw["active"]
         data |= status_fields(self.raw)
+        if self.warning is not None:
+            data["warning"] = self.warning
         return data | {"raw": self.raw} if include_raw else data
+
+    @property
+    def warning(self) -> str | None:
+        if self.retrieved_at is None or not self.retrieved_at.strip():
+            return "The stored retrieval time is missing or blank; no time was substituted."
+        return None
 
 
 def status_fields(raw: Mapping[str, object]) -> dict[str, str | list[str]]:

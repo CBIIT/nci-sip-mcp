@@ -26,6 +26,12 @@ from .bounds import (
 )
 from .caching import kept_if_complete, not_kept
 from .catalogue import exclusion_codes, load_catalogue
+from .concept_records import (
+    _provenance,
+    _record,
+    indexed_search_hit,
+    project_concept,
+)
 from .context import Context
 from .errors import InputValidationError, PlatformError, call_correlation_id
 from .evs import (
@@ -34,16 +40,15 @@ from .evs import (
     concept_path,
     concepts_by_code,
     is_inward_map,
-    normalize_concept,
     object_list,
     replacements_path,
     retired_search_matches,
     search_request,
-    verify_concept_flags,
     verify_maps,
 )
-from .index_errors import IndexIdentityError, IndexStateError, NoActiveIndexError
+from .index_errors import NoActiveIndexError
 from .models import (
+    IndexManifest,
     TraversalEdge,
     TraversalProvenance,
     TraversalResult,
@@ -51,7 +56,6 @@ from .models import (
     attribution_of,
     live_provenance,
     release_ref,
-    status_fields,
     upstream_origin,
     utc_now_iso,
     with_attribution,
@@ -80,37 +84,7 @@ from .validation import (
     validate_traversal_code,
 )
 
-
-def _record(raw: dict[str, Any], provenance: dict[str, Any]) -> dict[str, Any]:
-    verify_concept_flags(raw)
-    if not raw.get("code") or not raw.get("name"):
-        raise EVSResponseError("EVS returned a concept without its code or name")
-    provenance = with_attribution(provenance, raw, "evs")
-    if provenance["source"] != "evs_index":
-        provenance = provenance | {"upstream": upstream_origin(raw)}
-    result = {
-        "code": raw["code"],
-        "terminology": raw["terminology"],
-        "name": raw["name"],
-        "active": raw["active"],
-        "provenance": _provenance(provenance),
-    }
-    if raw.get("conceptStatus") not in (None, ""):
-        result["status"] = raw["conceptStatus"]
-    else:
-        result |= status_fields(raw)
-    if raw.get("leaf") is not None:
-        result["leaf"] = raw["leaf"]
-    return result
-
-
-def _provenance(provenance: dict[str, Any]) -> dict[str, Any]:
-    # The legacy walker names the direction of navigation. Public hierarchy
-    # provenance names the assertion, which points from the child to its parent.
-    kind = provenance.get("relationship", {}).get("kind")
-    if kind in ("parent", "child"):
-        return provenance | {"direction": "out" if kind == "parent" else "in"}
-    return provenance
+_LIVE_RETIREMENT_WARNING = "EVS retirement status conflicts with the retired-only filter."
 
 
 def get_concept(
@@ -315,21 +289,6 @@ def _mapping_record(row: dict[str, Any], provenance: dict[str, Any]) -> dict[str
     return result | {"provenance": with_attribution(provenance, row, "evs")}
 
 
-def project_concept(
-    context: Context,
-    release: ReleaseContext,
-    raw: dict[str, Any],
-    sections: list[ConceptInclude],
-    *,
-    source_uri: str | None = None,
-) -> dict[str, Any]:
-    """Project retrieved concept content without changing the call's release selection."""
-    uri = source_uri or context.evs.uri(concept_path(release.pinned_terminology, raw["code"]))
-    concept = normalize_concept(raw, release_date=release.date, source="live_evs")
-    result = _record(raw, concept.provenance(uri).to_dict())
-    return result | {section: _section(raw, section) for section in sections}
-
-
 def resolve_retired_code(
     context: Context,
     terminology: Terminology,
@@ -473,13 +432,6 @@ def _batch_target(
         )
 
 
-def _section(raw: dict[str, Any], section: str) -> list[Any]:
-    if section == "semanticType":
-        rows = object_list(raw, "properties")
-        return [item["value"] for item in rows if item.get("code") == "P106"]
-    return object_list(raw, section)
-
-
 def list_relationships(
     context: Context,
     terminology: Terminology,
@@ -580,16 +532,21 @@ def search_concepts(
     empty pages name the exact URL in sourceUri with query, type, paging, status and filters. Other
     tool URIs are unchanged; cursors bind exact filters and preserve values as supplied.
 
-    With retired="only", results require the pinned status and active=false; contradictory live EVS
-    data returns upstream_unavailable, inconsistent index data internal_error. A first-page wait
-    returns cursor_expired for a same-release build change and release_mismatch for a new release.
+    With retired="only", a returned concept whose status and active flag disagree stays in the
+    page with both values unchanged and a warning on that concept. The response-level status echo
+    still must match the pinned request. A first-page search uses a replacement build of the same
+    release when its turn begins; a persistent engine failure remains an error after one retry.
+    An implicit release resolved for an MCP call remains pinned while that call waits. If the
+    active index does not hold it, release_mismatch advises restarting with a served release or
+    having the operator rebuild and activate the requested release.
+    The command-line search without a release uses the index active at its turn.
     Text beyond maxLength is invalid_request, never shortened. The encoded request-target ceiling is
     7,000 bytes including filters and pins. Local lexical scoring uses the first 64 tokens; vectors
     use the whole text.
-    capability_unavailable for a missing index or NumPy; release_mismatch when the index holds
-    another release; invalid_request for indexed mode on another terminology; cursor_expired when a
-    same-release build changes during a first-page wait, a continuation's pinned build changes, or
-    EVS withdraws its explicit release; release_not_available when a pinned session release is
+    capability_unavailable for a missing index or NumPy; release_mismatch when the active index
+    does not hold the selected release; invalid_request for indexed mode on another terminology;
+    cursor_expired when a continuation's pinned build changes or EVS withdraws its explicit release;
+    release_not_available when a pinned session release is
     withdrawn; sessionless 2026-07-28 HTTP resolves omitted releases per call.
     """
     limit = bounded(limit, MAX_INDEX_SEARCH_LIMIT, "limit")
@@ -684,8 +641,23 @@ def _indexed_search(
     position: cursors.Position,
     status: str | None,
 ) -> dict[str, Any]:
+    hits, total, manifest = _indexed_search_page(context, selected, arguments, position, status)
+    results = [indexed_search_hit(hit, status) for hit in hits]
+    result = _search_page(results, total, arguments, position, manifest.build_id)
+    if not results:
+        result["provenance"] = manifest.provenance().to_dict()
+    return not_kept(result)
+
+
+def _indexed_search_page(
+    context: Context,
+    selected: ReleaseContext,
+    arguments: dict[str, Any],
+    position: cursors.Position,
+    status: str | None,
+) -> tuple[list[Any], int, IndexManifest]:
     try:
-        hits, total, manifest = context.index.search_page(
+        return context.index.search_page(
             arguments["query"],
             context.embedding_provider,
             arguments["limit"],
@@ -703,18 +675,30 @@ def _indexed_search(
             "available.",
             capability=capability,
         ) from None
-    results = []
-    for hit in hits:
-        if "terminology" not in hit.concept.raw:
-            raise IndexIdentityError("A stored EVS concept lacks its terminology")
-        if not retired_search_matches(hit.concept.raw, status, archive_statuses=True):
-            raise IndexStateError("The stored concept has inconsistent retirement status")
-        concept = _record(hit.concept.raw, hit.concept.provenance(None).to_dict())
-        results.append({"concept": concept, "score": hit.score, "matchedOn": hit.matched_on})
-    result = _search_page(results, total, arguments, position, manifest.build_id)
-    if not results:
-        result["provenance"] = manifest.provenance().to_dict()
-    return not_kept(result)
+    except PlatformError as error:
+        raise _indexed_release_error(error) from None
+
+
+def _indexed_release_error(error: PlatformError) -> PlatformError:
+    if error.code != "release_mismatch" or error.details.get("withheld") == ["served"]:
+        return error
+    requested = error.details.get("requested")
+    if not isinstance(requested, str):
+        return error
+    served = _served_release_hint(error.details)
+    return PlatformError(
+        "release_mismatch",
+        f"The active index does not hold the selected release. Restart the search by retrying "
+        f"with {served}, or ask the operator to rebuild and activate the index for {requested}.",
+        **error.details,
+    )
+
+
+def _served_release_hint(details: dict[str, Any]) -> str:
+    served = details.get("served")
+    if isinstance(served, list) and served and all(isinstance(version, str) for version in served):
+        return ", ".join(served)
+    return "a release the active index serves"
 
 
 def _live_search(
@@ -775,10 +759,9 @@ def _live_match(
 ) -> dict[str, Any]:
     if not isinstance(raw.get("code"), str) or not raw["code"]:
         raise EVSResponseError("EVS search returned a concept without its code")
-    if not retired_search_matches(raw, status):
-        raise EVSResponseError("EVS search did not honor the requested retired status")
+    warning = _LIVE_RETIREMENT_WARNING if not retired_search_matches(raw, status) else None
     return {
-        "concept": project_concept(context, selected, raw, [], source_uri=uri)
+        "concept": project_concept(context, selected, raw, [], source_uri=uri, warning=warning)
     } | _live_highlight(raw, mode)
 
 

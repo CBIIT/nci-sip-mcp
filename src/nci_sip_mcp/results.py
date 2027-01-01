@@ -158,6 +158,24 @@ class GraphProvenance(_ProvenanceFields):
     release: NotRequired[ReleaseReference]
 
 
+class ConceptProvenance(TypedDict):
+    """Concept provenance may omit a bad stored retrieval time without widening other records."""
+
+    source: ProvenanceSource
+    servedBy: ServedBy
+    retrievedAt: NotRequired[str]
+    correlationId: str
+    sourceUri: NotRequired[str]
+    upstream: NotRequired[dict[str, Any]]
+    attribution: NotRequired[str]
+    registry: NotRequired[RegistryReference]
+    graphs: NotRequired[list[GraphReference]]
+    archive: NotRequired[str]
+    member: NotRequired[str]
+    sha256: NotRequired[str]
+    release: ReleaseReference | RegistryReference
+
+
 class Mapset(TypedDict):
     code: str
     name: str
@@ -251,8 +269,9 @@ class ConceptResult(TypedDict):
     status: NotRequired[str]
     statuses: NotRequired[list[str]]
     evidence: dict[str, Any]
-    provenance: Provenance
+    provenance: ConceptProvenance
     fallback: NotRequired[Fallback]
+    warning: NotRequired[str]
 
 
 class RegistryReleaseResult(TypedDict):
@@ -377,7 +396,8 @@ class Concept(TypedDict):
     status: NotRequired[str]
     statuses: NotRequired[list[str]]
     leaf: NotRequired[bool]
-    provenance: Provenance
+    provenance: ConceptProvenance
+    warning: NotRequired[str]
     synonyms: NotRequired[list[dict[str, Any]]]
     definitions: NotRequired[list[dict[str, Any]]]
     properties: NotRequired[list[dict[str, Any]]]

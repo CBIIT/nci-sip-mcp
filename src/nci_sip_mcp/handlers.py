@@ -500,9 +500,6 @@ def search(
     tool here adds to it. `mode` is `hybrid` (0.55 * BM25 + 0.45 * vector), `bm25` or
     `vector`; `limit` is 1 to 100.
 
-    A first-page search that waits returns `release_mismatch` if the active release changed, or
-    `cursor_expired` if only the active build changed; it does not answer from the replacement.
-
     Each entry of `score_components` is min-max normalized over the
     fields scored for this query: the best is 1.0 however poor the match,
     the weakest is 0.0 even when it matches, and when only one field is
@@ -525,8 +522,11 @@ def search(
     for that item; sample records keep their EVS batch arrival time. It has no
     `sourceUri` or `upstream`, which only an upstream read carries. A search
     with no hit carries the `provenance` itself.
-    internal_error when a stored record has no nonblank retrieval time; the server never assigns
-    the time of this call.
+    A stored record with missing or blank retrieval time is returned without
+    `provenance.retrievedAt`
+    and with a warning on that concept; the server never assigns the time of this call.
+    A first-page command-line search with no named release uses the active index when its turn
+    begins.
     `truncation` is `{occurred: false}` unless `limit` left scored concepts
     out; it then names the `results` bound and how many were `omitted`,
     `exact` where that is a count and not a lower bound."""
@@ -571,8 +571,9 @@ def lookup(
 
     Both live and cached concepts show `active` and `status` when supplied by EVS; a cached
     concept from a release archive with two or more status values has `statuses` instead.
-    When using a cached record, internal_error if its retrieval time is blank; the server never
-    assigns the time of this call.
+    When using a cached record with a missing or blank retrieval time, the concept is returned
+    without `provenance.retrievedAt` and with a warning; the server never assigns the time of this
+    call.
     When the local index holds a different release than the current
     one, the call fails with `release_mismatch` for every code, so that
     results from two releases are never mixed. `live_only=true` skips both
