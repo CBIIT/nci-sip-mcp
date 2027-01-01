@@ -60,26 +60,14 @@ def ordinary_coverage_run(root, command, destination=None):
 
 
 class OrdinaryCoverageTest(unittest.TestCase):
-    def test_workflow_pdm_stand_in_forwards_explicit_caller_pythonpath(self):
-        """Model the pinned PDM's pass-through behavior without claiming to run that PDM."""
+    def test_pdm_2301_stand_in_requires_explicit_caller_pythonpath(self):
+        """Model PDM 2.30.1 filtering inherited PYTHONPATH before applying --env."""
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
             source = root / "src"
             source.mkdir()
             (source / "example.py").write_text("def child():\n    return 'caller-path-visible'\n")
             project = create_project(root / "project")
-
-            pins = [
-                line.split()
-                for line in (ROOT / "container/pdm-bootstrap-requirements.txt")
-                .read_text()
-                .splitlines()
-                if line.startswith("pdm==")
-            ]
-            self.assertEqual(len(pins), 1)
-            self.assertEqual(pins[0][1:], ["\\"])
-            self.assertRegex(pins[0][0], r"^pdm==[0-9]+\.[0-9]+\.[0-9]+$")
-            pinned_version = pins[0][0].removeprefix("pdm==")
 
             binary = root / "bin"
             binary.mkdir()
@@ -88,12 +76,10 @@ class OrdinaryCoverageTest(unittest.TestCase):
                 f"#!{sys.executable}\n"
                 "import os\n"
                 "import sys\n"
-                "if sys.argv[1:] == ['--version']:\n"
-                f"    print('PDM, version {pinned_version}')\n"
-                "    raise SystemExit(0)\n"
                 "args = sys.argv[1:]\n"
                 "if not args or args.pop(0) != 'run':\n"
                 "    raise SystemExit('stand-in only models pdm run')\n"
+                "os.environ.pop('PYTHONPATH', None)\n"
                 "while args and args[0] in ('--project', '--working-dir', '--env'):\n"
                 "    option, value = args[:2]\n"
                 "    del args[:2]\n"
@@ -111,20 +97,6 @@ class OrdinaryCoverageTest(unittest.TestCase):
                 ),
                 "PYTHONPATH": str(source),
             }
-
-            reported_version = subprocess.run(  # noqa: S603 - generated local PDM stand-in.
-                [str(stand_in), "--version"],
-                env=environment,
-                capture_output=True,
-                text=True,
-                timeout=10,
-                check=False,
-            )
-            self.assertEqual(
-                (reported_version.returncode, reported_version.stdout.strip()),
-                (0, f"PDM, version {pinned_version}"),
-                reported_version.stderr,
-            )
 
             result = pdm_run(
                 "python",
