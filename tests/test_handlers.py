@@ -8,7 +8,7 @@ from pathlib import Path
 from threading import Event
 from unittest.mock import patch
 
-from index_cases import inactive_build
+from index_cases import inactive_build, rewrite_payload
 
 from fakes import FakeEVS, captured, concept, records, release, terminology_row
 from nci_sip_mcp import indexing
@@ -101,6 +101,34 @@ class HandlerTestCase(unittest.TestCase):
         self.assertTrue(is_error_record(result), result)
         self.assertEqual(result["error"]["code"], code, result)
         self.assertTrue(result["error"]["message"])
+
+
+class CachedLookupRecordTest(HandlerTestCase):
+    def test_cached_lookup_warns_and_omits_a_blank_stored_retrieval_time(self):
+        """Given an outage and a cached record with blank time, lookup returns it without inventing.
+
+        A regression that turns the cached record into an error or timestamps it with this call's
+        time loses the caller's only available copy or misstates its provenance. Existing fallback
+        coverage has only valid timestamps; the registered lookup boundary owns this fallback
+        contract and the per-record warning. The public MCP surface has no `lookup` tool, so this
+        invokes the registered operation that actually owns cache fallback.
+        """
+        indexed = invoke(self.context, "index_codes", ["C3262"])
+        self.assertEqual(indexed["concepts"], 1)
+        rewrite_payload(self.local_index, "C3262", "$.retrievedAt", "")
+        self.evs.errors = {"get_concept": UpstreamUnavailableError("offline")}
+
+        result = invoke(self.context, "lookup", "C3262")
+
+        self.assertFalse(is_error_record(result), result)
+        self.assertEqual(result["code"], "C3262")
+        self.assertEqual(result["provenance"]["source"], "evs_index")
+        self.assertEqual(result["provenance"]["servedBy"], "index")
+        self.assertEqual(result["fallback"]["reason"], "upstream_unavailable")
+        self.assertNotIn("retrievedAt", result["provenance"])
+        self.assertEqual(
+            result["warning"], "The stored retrieval time is blank; no time was substituted."
+        )
 
 
 class LookupTest(HandlerTestCase):

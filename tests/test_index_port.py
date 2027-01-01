@@ -15,13 +15,29 @@ from nci_sip_mcp.registry import invoke
 from test_server import NEOPLASM, ServerFixture
 
 NCIT_RECOVERY = "Select a compatible NCIt snapshot or supply the correct NCIt data directory."
+RETIREMENT_WARNING = "Stored retirement status conflicts with the retired-only filter."
+RETRIEVAL_TIME_WARNING = "The stored retrieval time is blank; no time was substituted."
 
 
 class ReadPortTest(ServerFixture):
-    def test_retired_search_refuses_a_concept_with_conflicting_active_status(self):
-        self.evs.concepts["C3262"] = concept(
-            "C3262", "Neoplasm", active=True, conceptStatus="Retired_Concept"
-        )
+    def test_indexed_retired_search_warns_on_only_the_contradictory_record(self):
+        """Given ten indexed retired matches, search returns all ten and warns only on the bad one.
+
+        A regression that turns one inconsistent record into a page-wide internal error, or
+        silently changes its active/status values, violates the caller contract. Existing coverage
+        only checks that a single contradictory record errors; this MCP tool boundary must preserve
+        the rest of a retired-only page and its totalKnown count.
+        """
+        codes = [f"C{number}" for number in range(1000, 1010)]
+        self.evs.concepts = {
+            code: concept(
+                code,
+                "Neoplasm",
+                active=(code == codes[0]),
+                conceptStatus="Retired_Concept",
+            )
+            for code in codes
+        }
         self.evs.rows = [
             terminology_row()
             | {
@@ -31,14 +47,57 @@ class ReadPortTest(ServerFixture):
                 }
             }
         ]
-        invoke(self.context, "index_codes", ["C3262"])
+        indexed = invoke(self.context, "index_codes", codes)
+        self.assertEqual(indexed["concepts"], 10)
 
         failed, result = self.call(
-            "search_concepts", query="Neoplasm", mode="semantic", retired="only"
+            "search_concepts", query="Neoplasm", mode="semantic", retired="only", limit=10
         )
 
-        self.assertTrue(failed, result)
-        self.assertEqual(result["error"]["code"], "internal_error")
+        self.assertFalse(failed, result)
+        self.assertEqual(result["totalKnown"], 10)
+        self.assertEqual(len(result["results"]), 10)
+        by_code = {hit["concept"]["code"]: hit["concept"] for hit in result["results"]}
+        self.assertEqual(set(by_code), set(codes))
+        self.assertEqual(
+            (by_code[codes[0]]["active"], by_code[codes[0]]["status"]),
+            (True, "Retired_Concept"),
+        )
+        self.assertEqual(by_code[codes[0]]["warning"], RETIREMENT_WARNING)
+        for code in codes[1:]:
+            with self.subTest(code=code):
+                self.assertEqual(
+                    (by_code[code]["active"], by_code[code]["status"]),
+                    (False, "Retired_Concept"),
+                )
+                self.assertNotIn("warning", by_code[code])
+
+    def test_indexed_search_warns_on_a_blank_retrieval_time_without_losing_the_page(self):
+        """Given a ten-record indexed page with one blank timestamp, only that item omits it.
+
+        A regression that rejects the entire page or fills the missing time with the current
+        request time loses stored-record fidelity. Existing coverage checks only nonblank indexed
+        provenance; this MCP search boundary must preserve all results and totalKnown.
+        """
+        codes = [f"C{number}" for number in range(2000, 2010)]
+        self.evs.concepts = {code: concept(code, "Neoplasm") for code in codes}
+        indexed = invoke(self.context, "index_codes", codes)
+        self.assertEqual(indexed["concepts"], 10)
+        rewrite_payload(self.local_index, codes[0], "$.retrievedAt", "")
+
+        failed, result = self.call("search_concepts", query="Neoplasm", mode="semantic", limit=10)
+
+        self.assertFalse(failed, result)
+        self.assertEqual(result["totalKnown"], 10)
+        self.assertEqual(len(result["results"]), 10)
+        by_code = {hit["concept"]["code"]: hit["concept"] for hit in result["results"]}
+        self.assertEqual(set(by_code), set(codes))
+        self.assertNotIn("retrievedAt", by_code[codes[0]]["provenance"])
+        self.assertEqual(by_code[codes[0]]["warning"], RETRIEVAL_TIME_WARNING)
+        for code in codes[1:]:
+            with self.subTest(code=code):
+                self.assertTrue(by_code[code]["provenance"]["retrievedAt"])
+                self.assertNotIn("warning", by_code[code])
 
     def test_local_read_adapter_preserves_validation_and_normalization(self):
         invoke(self.context, "index_codes", ["C3262"])
