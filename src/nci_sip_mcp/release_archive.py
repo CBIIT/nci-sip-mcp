@@ -311,7 +311,11 @@ class _Reader:
             yield from self._class(node)
 
     def _description(self, node: ElementTree.Element) -> None:
-        code = node.get(f"{_RDF}about", "").rpartition("#")[2]
+        about = node.get(f"{_RDF}about", "")
+        prefix = f"{_NCIT_ONTOLOGY}#"
+        if not about.startswith(prefix):
+            return
+        code = about.removeprefix(prefix)
         if not re.fullmatch(NCIT_CODE_FORM, code):
             return
         if (self.pending is not None and code == self.pending.code) or code in self.done:
@@ -369,8 +373,9 @@ def _literals(node: ElementTree.Element) -> Iterator[tuple[str, str]]:
 def _pending(node: ElementTree.Element, header: Header, names: dict[str, str]) -> _Pending:
     literals = list(_literals(node))
     values = _grouped(literals)
+    code_elements = node.findall(f"{_NCIT}NHC0")
     codes = values.get("NHC0", [])
-    if len(codes) != 1:
+    if len(code_elements) != 1 or len(codes) != 1:
         raise _unreadable("a class must declare exactly one NHC0 code")
     code, name = codes[0], values.get("P108", [""])[0]
     if not code or not name:
