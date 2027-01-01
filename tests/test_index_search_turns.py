@@ -286,6 +286,40 @@ class IndexSearchTurnTest(ServerFixture):
             message,
         )
 
+    def test_an_index_behind_evs_guides_the_searcher_to_a_served_release_or_operator(self):
+        """Given EVS has advanced beyond the active index, a first-page MCP search explains the
+        mismatch.
+
+        Given EVS serves 26.07e while the active index contains 26.06e, when a caller requests
+        an indexed first page at 26.07e, then it gets an exact release_mismatch and can either
+        retry with the served release or ask the operator to rebuild and activate 26.07e.
+        Regression: do not report this index lag as EVS no longer serving the selected release.
+        Existing coverage tests a session pinned to an older release after the index moves on,
+        not the inverse case where EVS advances ahead of the index. The real interface is the
+        registered MCP search_concepts tool, exercised through this fixture's MCP client.
+        """
+        self.evs.release = release("26.07e")
+
+        is_error, result = self.call(
+            "search_concepts", release="26.07e", query="Neoplasm", mode="semantic"
+        )
+
+        self.assertTrue(is_error, result)
+        error = result["error"]
+        self.assertEqual(error["code"], "release_mismatch")
+        self.assertEqual(
+            error["details"],
+            {"requested": "26.07e", "served": ["26.06e"], "source": "index"},
+        )
+        message = error["message"].lower()
+        self.assertNotIn("no longer", message)
+        self.assertIn("retry", message)
+        self.assertIn("26.06e", message)
+        self.assertIn("operator", message)
+        self.assertIn("rebuild", message)
+        self.assertIn("activate", message)
+        self.assertIn("26.07e", message)
+
     def test_sessionless_cli_search_uses_the_release_activated_while_it_waited(self):
         """A sessionless CLI first page resolves the new release after waiting for its search turn.
 
