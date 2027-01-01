@@ -369,7 +369,10 @@ def _literals(node: ElementTree.Element) -> Iterator[tuple[str, str]]:
 def _pending(node: ElementTree.Element, header: Header, names: dict[str, str]) -> _Pending:
     literals = list(_literals(node))
     values = _grouped(literals)
-    code, name = values.get("NHC0", [""])[0], values.get("P108", [""])[0]
+    codes = values.get("NHC0", [])
+    if len(codes) != 1:
+        raise _unreadable("a class must declare exactly one NHC0 code")
+    code, name = codes[0], values.get("P108", [""])[0]
     if not code or not name:
         raise _unreadable("a class has no NHC0 code or P108 preferred name")
     if node.get(f"{_RDF}about") != f"{_NCIT_ONTOLOGY}#{code}":
@@ -391,9 +394,12 @@ def _pending(node: ElementTree.Element, header: Header, names: dict[str, str]) -
 
 
 def _deprecated(node: ElementTree.Element, record: FileRecord) -> None:
-    element = node.find(f"{_OWL}deprecated")
-    if element is None:
+    elements = node.findall(f"{_OWL}deprecated")
+    if len(elements) > 1:
+        raise _unreadable("a class declares owl:deprecated more than once")
+    if not elements:
         return
+    element = elements[0]
     value = (element.text or "").strip()
     if value not in _XSD_BOOLEAN:
         raise _unreadable("a class has an invalid owl:deprecated boolean")

@@ -2,7 +2,7 @@
 
 ## Changes for users
 
-`index-build` now refuses an archive with a missing, ambiguous or non-NCIt release header, a class whose NHC0 code differs from its identifier, or a separate description for an existing class. It preserves valid `owl:deprecated` boolean values, including `true`, `false`, `1` and `0`; invalid values are refused instead of dropped.
+`index-build` now refuses an archive with a missing, ambiguous or non-NCIt release header, a class without exactly one `NHC0` code matching its identifier, or a separate description for an existing class. It preserves valid `owl:deprecated` boolean values, including `true`, `false`, `1` and `0`, and refuses duplicate assertions instead of choosing one by file order.
 
 ## Upgrade
 
