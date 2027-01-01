@@ -500,6 +500,9 @@ def search(
     tool here adds to it. `mode` is `hybrid` (0.55 * BM25 + 0.45 * vector), `bm25` or
     `vector`; `limit` is 1 to 100.
 
+    A first-page search that waits returns `release_mismatch` if the active release changed, or
+    `cursor_expired` if only the active build changed; it does not answer from the replacement.
+
     Each entry of `score_components` is min-max normalized over the
     fields scored for this query: the best is 1.0 however poor the match,
     the weakest is 0.0 even when it matches, and when only one field is

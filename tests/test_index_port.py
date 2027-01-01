@@ -38,7 +38,7 @@ class ReadPortTest(ServerFixture):
         )
 
         self.assertTrue(failed, result)
-        self.assertEqual(result["error"]["code"], "upstream_unavailable")
+        self.assertEqual(result["error"]["code"], "internal_error")
 
     def test_local_read_adapter_preserves_validation_and_normalization(self):
         invoke(self.context, "index_codes", ["C3262"])

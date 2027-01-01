@@ -312,6 +312,7 @@ class LocalIndexAdapter:
         query, limit, mode = validate_search(query, limit, mode, maximum=MAX_INDEX_SEARCH_LIMIT)
         # Keep the active build selected before a queued search, not a replacement served later.
         active = self._check_active_search_identity(requested_release, build_id)
+        expected_release = requested_release or active.release_version
         condition = (
             Filter()
             if retired_status is None
@@ -319,8 +320,8 @@ class LocalIndexAdapter:
         )
         try:
             with _one_search_at_a_time():
-                current = self._check_active_search_identity(requested_release, build_id)
-                _require_expected(current, requested_release, active.build_id)
+                current = self._check_active_search_identity(expected_release, build_id)
+                _require_expected(current, expected_release, active.build_id)
                 page = self._index_for(embedding_provider).search_page(
                     query, limit=limit, mode=_MODES[mode], offset=offset, condition=condition
                 )
@@ -329,10 +330,10 @@ class LocalIndexAdapter:
         except IndexCompatibilityError, IndexStateError:
             # A replacement model, or the removal of the build that is read, can fail before the
             # engine returns the page's manifest.
-            current = self._check_active_search_identity(requested_release, build_id)
-            _require_expected(current, requested_release, active.build_id)
+            current = self._check_active_search_identity(expected_release, build_id)
+            _require_expected(current, expected_release, active.build_id)
             raise
         manifest = manifest_record(page.manifest)
-        _require_expected(manifest, requested_release, build_id)
-        _require_expected(manifest, requested_release, active.build_id)
+        _require_expected(manifest, expected_release, build_id)
+        _require_expected(manifest, expected_release, active.build_id)
         return [_search_hit(hit, manifest) for hit in page.hits], page.total, manifest

@@ -37,12 +37,12 @@ from .evs import (
     normalize_concept,
     object_list,
     replacements_path,
+    retired_search_matches,
     search_request,
     verify_concept_flags,
     verify_maps,
-    verify_retired_search_status,
 )
-from .index_errors import IndexIdentityError, NoActiveIndexError
+from .index_errors import IndexIdentityError, IndexStateError, NoActiveIndexError
 from .models import (
     TraversalEdge,
     TraversalProvenance,
@@ -566,10 +566,10 @@ def search_concepts(
 
     `subset` is one NCIt code or `*` (any subset); it is NCIt-only and needs query or the property
     pair. Other terminologies, partial wildcards and lists are invalid_request; expand_value_set
-    lists members. Semantic and hybrid rank by meaning from the local NCIt index and do not filter
-    retired concepts or offer upstream filters. A well-formed filter with those modes is
-    invalid_request before release/index work; use lexical/typeahead, or search unfiltered and
-    confirm membership with get_concept_subsets or expand_value_set.
+    lists members. Semantic and hybrid rank by meaning from the local NCIt index and support
+    retired-only selection, but not upstream property/subset filters or excluding retired concepts.
+    Those filters are invalid_request before release/index work; use lexical/typeahead or search
+    unfiltered and confirm membership with get_concept_subsets or expand_value_set.
 
     Results include code, name, active, and the status/leaf values EVS supplies, but no sections;
     read a concept by code for definitions. An archive-built concept with multiple statuses has
@@ -578,21 +578,19 @@ def search_concepts(
     typeahead keep EVS order without scores. Lexical matchedOn is the highlighted text, not a field
     name; semantic/hybrid matchedOn names the field and includes a query-local score. Exact
     preferred names win ties. Lexical/typeahead hits and empty pages include the actual search URL;
-    Other URIs are unchanged; cursors bind exact filters and preserve values as supplied.
+    Other tool URIs are unchanged; cursors bind exact filters and preserve values as supplied.
 
-    With retired="only", each result must have the pinned retired status and active=false;
-    contradictory data returns upstream_unavailable. A same-release index replacement while the
-    search waits returns cursor_expired; a different release returns release_mismatch.
+    With retired="only", results require the pinned status and active=false; contradictory live EVS
+    data returns upstream_unavailable, inconsistent index data internal_error. A first-page wait
+    returns cursor_expired for a same-release build change and release_mismatch for a new release.
     Text beyond maxLength is invalid_request, never shortened. The encoded request-target ceiling is
     7,000 bytes including filters and pins. Local lexical scoring uses the first 64 tokens; vectors
     use the whole text.
-
-    capability_unavailable when the local index or NumPy is missing; release_mismatch when the
-    index holds another release; invalid_request for indexed mode on another terminology;
-    cursor_expired when the active build changes while a search waits at the same release, or the
-    index or explicit release changes since the cursor; release_not_available when a stateful
-    handshake HTTP session's or stdio connection's pinned release is withdrawn (start a new session
-    or name a release). Sessionless 2026-07-28 HTTP resolves omitted releases per call.
+    capability_unavailable for a missing index or NumPy; release_mismatch when the index holds
+    another release; invalid_request for indexed mode on another terminology; cursor_expired when a
+    same-release build changes during a first-page wait or a continuation's pinned build changes;
+    release_not_available when a stateful pinned release is withdrawn (start a new session or name
+    a release). Sessionless 2026-07-28 HTTP resolves omitted releases per call.
     """
     limit = bounded(limit, MAX_INDEX_SEARCH_LIMIT, "limit")
     _search_options(query, mode, retired, terminology, property, propertyValue, subset)
@@ -709,7 +707,8 @@ def _indexed_search(
     for hit in hits:
         if "terminology" not in hit.concept.raw:
             raise IndexIdentityError("A stored EVS concept lacks its terminology")
-        verify_retired_search_status(hit.concept.raw, status)
+        if not retired_search_matches(hit.concept.raw, status, archive_statuses=True):
+            raise IndexStateError("The stored concept has inconsistent retirement status")
         concept = _record(hit.concept.raw, hit.concept.provenance(None).to_dict())
         results.append({"concept": concept, "score": hit.score, "matchedOn": hit.matched_on})
     result = _search_page(results, total, arguments, position, manifest.build_id)
@@ -776,7 +775,8 @@ def _live_match(
 ) -> dict[str, Any]:
     if not isinstance(raw.get("code"), str) or not raw["code"]:
         raise EVSResponseError("EVS search returned a concept without its code")
-    verify_retired_search_status(raw, status)
+    if not retired_search_matches(raw, status):
+        raise EVSResponseError("EVS search did not honor the requested retired status")
     return {
         "concept": project_concept(context, selected, raw, [], source_uri=uri)
     } | _live_highlight(raw, mode)
