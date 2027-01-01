@@ -21,7 +21,7 @@ from index_cases import (
 
 from fakes import captured, concept, records
 from nci_sip_mcp.context import Context, EmbeddingProvider, HashingEmbeddingProvider
-from nci_sip_mcp.errors import PlatformError
+from nci_sip_mcp.errors import PlatformError, correlated
 from nci_sip_mcp.http_client import UpstreamUnavailableError
 from nci_sip_mcp.index_adapter import STORE_NAME, LocalIndexAdapter, index_event
 from nci_sip_mcp.indexing import SemanticIndex
@@ -244,19 +244,27 @@ class StoreBoundaryTest(ServerFixture):
         self.assertIn(build.build_id, error["message"])
         self.assertEqual(self.context.index.get_active_manifest().build_id, build.build_id)
 
-    def test_snapshot_returns_a_concept_with_missing_or_blank_retrieval_time(self):
-        """A valid cached concept remains readable when its stored retrieval time is unavailable.
+    def test_snapshot_returns_a_concept_when_stored_retrieval_time_is_unusable(self):
+        """Given a stored concept has no usable retrieval time,
+        When a caller reads it from IndexPort.get_concept_snapshot,
+        Then the concept remains available without retrieved_at/retrievedAt and with a warning.
 
-        Rejecting the whole record loses usable concept data; filling in a time invents
-        provenance. Existing tests only expect refusal for absent/blank time; this public
-        IndexPort.get_concept_snapshot boundary must return the concept, no time, and its warning.
+        A regression could drop usable concept data or expose an unusable value as provenance.
+        Existing coverage handles only absent and empty times, not null, nontext, or invalid dates;
+        this exercises the real IndexPort.get_concept_snapshot boundary.
         """
         activate_sample(self.local_index, [concept("C1")])
         warning = "The stored retrieval time is missing or blank; no time was substituted."
 
-        for stored_time in ("absent", ""):
-            with self.subTest(stored_time=stored_time):
-                if stored_time == "absent":
+        for case, stored_time in (
+            ("absent", None),
+            ("empty string", ""),
+            ("JSON null", None),
+            ("nontext", 123),
+            ("invalid date", "not-a-date"),
+        ):
+            with self.subTest(case=case):
+                if case == "absent":
                     with (
                         closing(sqlite3.connect(self.local_index.store.path)) as connection,
                         connection,
@@ -277,6 +285,10 @@ class StoreBoundaryTest(ServerFixture):
                 self.assertEqual((cached.code, cached.preferred_name), ("C1", "Concept C1"))
                 self.assertIsNone(cached.retrieved_at)
                 self.assertEqual(cached.warning, warning)
+                with correlated():
+                    result = cached.to_dict(None)
+                self.assertNotIn("retrievedAt", result["provenance"])
+                self.assertEqual(result["warning"], warning)
 
     def test_a_payload_of_another_concept_is_refused_instead_of_answering_for_the_code(self):
         activate_sample(self.local_index, [concept("C1", "Target")])
