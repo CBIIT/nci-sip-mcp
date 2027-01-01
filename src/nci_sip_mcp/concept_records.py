@@ -18,14 +18,12 @@ from .models import SearchHit, status_fields, upstream_origin, with_attribution
 from .release import ReleaseContext
 from .validation import ConceptInclude
 
-type JsonObject = dict[str, Any]
-
 _INDEX_RETIREMENT_WARNING = "Stored retirement status conflicts with the retired-only filter."
 
 
 def _record(
-    raw: JsonObject, provenance: Mapping[str, Any], *, warning: str | None = None
-) -> JsonObject:
+    raw: dict[str, Any], provenance: Mapping[str, Any], *, warning: str | None = None
+) -> dict[str, Any]:
     verify_concept_flags(raw)
     if not raw.get("code") or not raw.get("name"):
         raise EVSResponseError("EVS returned a concept without its code or name")
@@ -50,7 +48,7 @@ def _record(
     return result
 
 
-def _provenance(provenance: JsonObject) -> JsonObject:
+def _provenance(provenance: dict[str, Any]) -> dict[str, Any]:
     # The legacy walker names the direction of navigation. Public hierarchy
     # provenance names the assertion, which points from the child to its parent.
     kind = provenance.get("relationship", {}).get("kind")
@@ -62,12 +60,12 @@ def _provenance(provenance: JsonObject) -> JsonObject:
 def project_concept(
     context: Context,
     release: ReleaseContext,
-    raw: JsonObject,
+    raw: dict[str, Any],
     sections: list[ConceptInclude],
     *,
     source_uri: str | None = None,
     warning: str | None = None,
-) -> JsonObject:
+) -> dict[str, Any]:
     """Project retrieved concept content without changing the call's release selection."""
     uri = source_uri or context.evs.uri(concept_path(release.pinned_terminology, raw["code"]))
     concept = normalize_concept(raw, release_date=release.date, source="live_evs")
@@ -75,14 +73,14 @@ def project_concept(
     return result | {section: _section(raw, section) for section in sections}
 
 
-def _section(raw: JsonObject, section: str) -> list[Any]:
+def _section(raw: dict[str, Any], section: str) -> list[Any]:
     if section == "semanticType":
         rows = object_list(raw, "properties")
         return [item["value"] for item in rows if item.get("code") == "P106"]
     return object_list(raw, section)
 
 
-def indexed_search_hit(hit: SearchHit, status: str | None) -> JsonObject:
+def indexed_search_hit(hit: SearchHit, status: str | None) -> dict[str, Any]:
     if "terminology" not in hit.concept.raw:
         raise EVSResponseError("A stored EVS concept lacks its terminology")
     warnings = [
