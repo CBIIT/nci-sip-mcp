@@ -588,9 +588,9 @@ def search_concepts(
     use the whole text.
     capability_unavailable for a missing index or NumPy; release_mismatch when the index holds
     another release; invalid_request for indexed mode on another terminology; cursor_expired when a
-    same-release build changes during a first-page wait or a continuation's pinned build changes;
-    release_not_available when a stateful pinned release is withdrawn (start a new session or name
-    a release). Sessionless 2026-07-28 HTTP resolves omitted releases per call.
+    same-release build changes during a first-page wait, a continuation's pinned build changes, or
+    EVS withdraws its explicit release; release_not_available when a pinned session release is
+    withdrawn; sessionless 2026-07-28 HTTP resolves omitted releases per call.
     """
     limit = bounded(limit, MAX_INDEX_SEARCH_LIMIT, "limit")
     _search_options(query, mode, retired, terminology, property, propertyValue, subset)
