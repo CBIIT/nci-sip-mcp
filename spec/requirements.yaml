@@ -72,7 +72,7 @@ X-6:
   statement: structuredContent validates against the tool's declared outputSchema, for successes and errors alike.
   basis: [M3.1]
 X-7:
-  statement: Every item carries release, source surface, retrieval time and servedBy, and, where reached by traversal, depth, relationship, direction and polarity. A cached concept whose stored retrieval time is missing or blank omits retrievedAt and carries a warning on that concept; the server never substitutes the current time. EVS mapset reads and Shared SI graph provenance without a supplied NCIt version omit release; no other provenance obligation is weakened.
+  statement: Every item carries release, source surface, retrieval time and servedBy, and, where reached by traversal, depth, relationship, direction and polarity. A cached concept whose stored retrieval time is missing, blank, or invalid omits retrievedAt and carries a warning on that concept; the server never substitutes the current time. EVS mapset reads and Shared SI graph provenance without a supplied NCIt version omit release; no other provenance obligation is weakened.
   basis: [A4.1, A4.2, A4.4, provenance, traversal]
 X-8:
   statement: Fields the upstream supplied appear unchanged in provenance; none is dropped or renamed.

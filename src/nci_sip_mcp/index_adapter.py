@@ -4,6 +4,7 @@ import logging
 from collections.abc import Generator, Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import replace
+from datetime import datetime
 from pathlib import Path
 from threading import TIMEOUT_MAX, Lock
 
@@ -111,12 +112,7 @@ def manifest_record(manifest: Manifest) -> IndexManifest:
 def _ncit_concept(record: Record, manifest: IndexManifest) -> NcitConcept:
     match record.payload:
         case {"raw": dict(raw)}:
-            stored_retrieved_at = record.payload.get("retrievedAt")
-            retrieved_at = (
-                stored_retrieved_at
-                if isinstance(stored_retrieved_at, str) and stored_retrieved_at.strip()
-                else None
-            )
+            retrieved_at = _usable_retrieval_time(record.payload.get("retrievedAt"))
         case _:
             raise IndexIdentityError("The stored concept was not written by this server")
     if (raw.get("code"), raw.get("terminology"), raw.get("version")) != (
@@ -139,6 +135,17 @@ def _ncit_concept(record: Record, manifest: IndexManifest) -> NcitConcept:
             return concept
         case _:
             raise IndexIdentityError("The stored concept names no usable archive")
+
+
+def _usable_retrieval_time(value: object) -> str | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    timestamp = value[:-1] + "+00:00" if value.endswith("Z") else value
+    try:
+        datetime.fromisoformat(timestamp)
+    except ValueError:
+        return None
+    return value
 
 
 def _search_hit(hit: Hit, manifest: IndexManifest) -> SearchHit:

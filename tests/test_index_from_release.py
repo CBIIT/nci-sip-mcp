@@ -1386,7 +1386,7 @@ class ReleaseArchiveTest(MCPSessionTestCase):
                         hit,
                     )
 
-    def test_mcp_retired_search_refuses_an_active_archive_concept_marked_retired(self):
+    def test_mcp_retired_search_warns_on_an_active_archive_concept_marked_retired(self):
         self.succeeded("index-activate", self.built()["buildId"])
         with closing(sqlite3.connect(self.index.store.path)) as connection, connection:
             changed = connection.execute(
@@ -1423,8 +1423,17 @@ class ReleaseArchiveTest(MCPSessionTestCase):
                 },
             )
         )
-        self.assertTrue(response.is_error, response.structured_content)
-        self.assertEqual(response.structured_content["error"]["code"], "internal_error")
+        self.assertFalse(response.is_error, response.structured_content)
+        result = response.structured_content
+        self.assertEqual(result["totalKnown"], 2)
+        hits = {hit["concept"]["code"]: hit["concept"] for hit in result["results"]}
+        self.assertEqual(set(hits), {"C15368", "C27267"})
+        concept = hits["C15368"]
+        self.assertIs(concept["active"], True)
+        self.assertIn("Retired_Concept", [concept.get("status"), *concept.get("statuses", [])])
+        self.assertEqual(
+            concept["warning"], "Stored retirement status conflicts with the retired-only filter."
+        )
 
     def test_successful_file_build_does_not_contact_evs_rest(self):
         status, body, stderr = self.build()

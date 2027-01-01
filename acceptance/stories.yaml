@@ -50,7 +50,7 @@
   goal: As a data steward, I want to establish where each answer came from and how related concepts were reached.
   given: A call returns content directly or by following terminology relationships.
   when: I inspect the answer's provenance and the request identifier supplied by my application.
-  then: Source, retrieval time and method are available, traversal explains its route, upstream attribution fields are preserved, and the request identifier follows the call through the upstream systems and back.
+  then: Source, retrieval time where available, and method are available. A cached concept whose stored retrieval time is unusable omits retrievedAt and carries a warning rather than receiving a replacement time; traversal explains its route, upstream attribution fields are preserved, and the request identifier follows the call through the upstream systems and back.
   tests:
     tests/test_protocol.py::test_a_correlation_identifier_goes_upstream_and_comes_back: The caller's correlation identifier appears on every upstream request and in the returned provenance.
     tests/test_crosscutting.py::test_every_item_carries_its_provenance: Every returned item has the required source, release, retrieval time and delivery information.

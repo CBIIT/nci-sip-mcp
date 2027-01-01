@@ -12,8 +12,8 @@ command-line search with no release uses the release active at its turn. If a sa
 replaces the index after an engine-state failure, the search retries once on the new build;
 continuations remain pinned to their existing build.
 
-A stored record with a missing or blank retrieval time is returned without `retrievedAt` and with a warning on
-that concept, never with the current time. A caller-supplied hierarchy or neighborhood code
+A stored record with a missing, blank, or invalid retrieval time is returned without `retrievedAt`
+and with a warning on that concept, never with the current time. A caller-supplied hierarchy or neighborhood code
 containing a comma is rejected before contacting the EVS (Enterprise Vocabulary Services) API.
 
 ## Upgrade

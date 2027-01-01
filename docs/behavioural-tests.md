@@ -290,12 +290,12 @@ This is an inventory, not a passing test report. [Run reports](../acceptance/REA
 
 **When:** I inspect the answer's provenance and the request identifier supplied by my application.
 
-**Then:** Source, retrieval time where available, and method are available, traversal explains its route, upstream attribution fields are preserved, and the request identifier follows the call through the upstream systems and back. A cached concept with a missing or blank stored retrieval time omits the field and warns on that item; no current time is substituted.
+**Then:** Source, retrieval time where available, and method are available. A cached concept whose stored retrieval time is unusable omits retrievedAt and carries a warning rather than receiving a replacement time; traversal explains its route, upstream attribution fields are preserved, and the request identifier follows the call through the upstream systems and back.
 
 | Behaviour checked | Cases | Requirements | Evidence |
 |---|---:|---|---|
 | The caller's correlation identifier appears on every upstream request and in the returned provenance. | 1 | [`P-7`](specification.md#requirement-P-7) | [Test](../acceptance/tests/test_protocol.py#L299) |
-| Every normal returned item has its source, release, retrieval time and delivery information; a cached concept with a missing or blank stored time omits it with a record-local warning. | 27 | [`X-7`](specification.md#requirement-X-7) | [Test](../acceptance/tests/test_crosscutting.py#L157) |
+| Every returned item has the required source, release, retrieval time and delivery information. | 27 | [`X-7`](specification.md#requirement-X-7) | [Test](../acceptance/tests/test_crosscutting.py#L157) |
 | Related items identify depth, relationship, direction and polarity, including genuinely traversed items. | 3 | [`X-7`](specification.md#requirement-X-7) | [Test](../acceptance/tests/test_crosscutting.py#L197) |
 | Codes have their terminology stated separately instead of embedding a prefix or a web address. | 25 | [`X-9`](specification.md#requirement-X-9) | [Test](../acceptance/tests/test_crosscutting.py#L211) |
 | Origin fields supplied by the source are retained unchanged. | 6 | [`X-8`](specification.md#requirement-X-8) | [Test](../acceptance/tests/test_crosscutting.py#L518) |

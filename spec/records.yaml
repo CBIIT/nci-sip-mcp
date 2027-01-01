@@ -37,7 +37,7 @@ provenance:
       of: A4.1
     retrievedAt:
       content: >-
-        When it was retrieved, ISO-8601. A cached concept whose stored retrieval time was missing or blank
+        When it was retrieved, ISO-8601. A cached concept whose stored retrieval time was missing, blank, or invalid
         omits this field and carries a record-local warning; no current time is substituted.
       of: A4.1
     sourceUri:
@@ -155,7 +155,7 @@ concept:
     A concept as a terminology tool returns it: these fields, status where the platform
     publishes one, and the sections the caller's include selects. Status is the platform's own,
     unchanged: a status set of the module's would lose what the platform said and differ between
-    terminologies (A9.1). A record-local status/active conflict or missing/blank stored retrieval time is
+    terminologies (A9.1). A record-local status/active conflict or unusable stored retrieval time is
     shown as a warning on that concept; it does not discard the page.
   fields:
     code:
@@ -193,7 +193,7 @@ concept:
     provenance:
       content: >-
         The provenance record; `retrievedAt` may be absent for a cached concept whose stored time
-        was missing or blank, with the omission explained by the concept's warning.
+        was missing, blank, or invalid, with the omission explained by the concept's warning.
       of: A4.4
     warning:
       content: A warning about this concept only, absent when the server has none to report

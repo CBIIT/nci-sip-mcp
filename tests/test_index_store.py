@@ -254,7 +254,9 @@ class StoreBoundaryTest(ServerFixture):
         this exercises the real IndexPort.get_concept_snapshot boundary.
         """
         activate_sample(self.local_index, [concept("C1")])
-        warning = "The stored retrieval time is missing or blank; no time was substituted."
+        warning = (
+            "The stored retrieval time is missing, blank, or invalid; no time was substituted."
+        )
 
         for case, stored_time in (
             ("absent", None),

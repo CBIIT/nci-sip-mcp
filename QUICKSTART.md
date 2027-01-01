@@ -422,10 +422,10 @@ rejected: unset it instead.
 An item read from those endpoints in this call reports `servedBy: fixture` in fixture mode
 and `servedBy: live` otherwise, even when live mode addresses a local stub. The configured
 mode determines the label, not the hostname. NCIt index items and lookup's index fallback
-remain `servedBy: index`; source, URL, upstream origin, release and any nonblank recorded retrieval
+remain `servedBy: index`; source, URL, upstream origin, release and any usable recorded retrieval
 time are unchanged.
-If a stored concept's retrieval time is missing or blank, the item omits `retrievedAt` and carries a warning;
-the server does not replace it with the current time.
+If a stored concept's retrieval time is missing, blank, or invalid, the item omits `retrievedAt`
+and carries a warning; the server does not replace it with the current time.
 
 ### Compact tool mode
 
@@ -561,8 +561,9 @@ all in file order. `deprecatedWithoutRetiredStatus` counts deprecated concepts t
 Retired-only search keeps a returned concept whose status and `active` flag conflict, preserving
 both and adding a warning to that concept. A source-level status-filter mismatch remains an error.
 The check is page-scoped; the server does not scan all matching concepts before reporting
-`totalKnown`. A missing or blank stored retrieval time is omitted with a warning, never replaced with the
-current time. `search` only sees what has been indexed; no MCP tool builds the index.
+`totalKnown`. A missing, blank, or invalid stored retrieval time is omitted with a warning, never
+replaced with the current time. `search` only sees what has been indexed; no MCP tool builds the
+index.
 
 For a full release, follow the [NCIt semantic index guide](docs/ncit-semantic-index.md#build-evaluate-and-activate):
 release reconciliation, separate field embeddings, calibrated evaluation, explicit activation and

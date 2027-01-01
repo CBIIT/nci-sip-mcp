@@ -47,7 +47,7 @@ A3:
 A4:
   title: Provenance and citation
   rules:
-    A4.1: "Every item carries its canonical identifier and, where published, its status as fields of the item, and a camelCase provenance record sufficient to reproduce, audit or discard it: at least release (terminology or registry, identifier and date), source and retrievedAt. Exception: a cached concept whose stored retrieval time is missing or blank omits retrievedAt and carries a record-local warning; it is never assigned a new time. EVS mapset reads and graph provenance without a supplied NCIt version omit release. The full record is the provenance record below."
+    A4.1: "Every item carries its canonical identifier and, where published, its status as fields of the item, and a camelCase provenance record sufficient to reproduce, audit or discard it: at least release (terminology or registry, identifier and date), source and retrievedAt. Exception: a cached concept whose stored retrieval time is missing, blank, or invalid omits retrievedAt and carries a record-local warning; it is never assigned a new time. EVS mapset reads and graph provenance without a supplied NCIt version omit release. The full record is the provenance record below."
     A4.2: An item reached by traversal adds depth, relationship (code, name, kind), direction, qualifiers, polarity and evidence.
     A4.3: Every provenance field the platform supplies is passed through, including those not listed here.
     A4.4: Provenance is attached per item, not per response.

@@ -329,7 +329,9 @@ class NcitConcept:
     @property
     def warning(self) -> str | None:
         if self.retrieved_at is None or not self.retrieved_at.strip():
-            return "The stored retrieval time is missing or blank; no time was substituted."
+            return (
+                "The stored retrieval time is missing, blank, or invalid; no time was substituted."
+            )
         return None
 
 
