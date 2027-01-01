@@ -16,7 +16,7 @@ from test_server import NEOPLASM, ServerFixture
 
 NCIT_RECOVERY = "Select a compatible NCIt snapshot or supply the correct NCIt data directory."
 RETIREMENT_WARNING = "Stored retirement status conflicts with the retired-only filter."
-RETRIEVAL_TIME_WARNING = "The stored retrieval time is blank; no time was substituted."
+RETRIEVAL_TIME_WARNING = "The stored retrieval time is missing or blank; no time was substituted."
 
 
 class ReadPortTest(ServerFixture):

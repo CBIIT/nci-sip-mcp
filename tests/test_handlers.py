@@ -127,7 +127,8 @@ class CachedLookupRecordTest(HandlerTestCase):
         self.assertEqual(result["fallback"]["reason"], "upstream_unavailable")
         self.assertNotIn("retrievedAt", result["provenance"])
         self.assertEqual(
-            result["warning"], "The stored retrieval time is blank; no time was substituted."
+            result["warning"],
+            "The stored retrieval time is missing or blank; no time was substituted.",
         )
 
 
