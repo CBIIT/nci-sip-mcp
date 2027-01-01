@@ -374,6 +374,37 @@ class ReleaseArchiveTest(MCPSessionTestCase):
 
                 self.assertEqual(error["code"], "upstream_unavailable", error)
 
+    def test_foreign_description_with_class_fragment_is_ignored_before_or_after_class(self):
+        """Given a foreign description with a class fragment, when built, then keep the class."""
+        class_start = self.owl.index(
+            b'    <owl:Class rdf:about="'
+            b"http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#C104597"
+            b'">'
+        )
+        class_end = self.owl.index(b"</owl:Class>", class_start) + len(b"</owl:Class>")
+        description = (
+            b'    <rdf:Description rdf:about="https://example.org/other#C104597">'
+            b"\n        <rdfs:label>Unrelated ontology description</rdfs:label>\n"
+            b"    </rdf:Description>\n"
+        )
+        cases = (
+            ("before class", self.owl[:class_start] + description + self.owl[class_start:]),
+            (
+                "immediately after class",
+                self.owl[:class_end] + b"\n" + description + self.owl[class_end:],
+            ),
+        )
+        for placement, owl in cases:
+            with self.subTest(placement=placement):
+                self.mirror.replies[archive_path(RELEASE)] = Reply(body=zip_owl(owl), headers=ZIP)
+
+                body = self.built()
+
+                self.assertEqual(body["manifest"]["concepts"], 7)
+                builds = self.builds()
+                self.assertTrue(builds[self.working])
+                self.assertFalse(builds[body["buildId"]])
+
     def test_class_nhc0_code_must_match_its_rdf_about_identifier(self):
         """Given a class whose NHC0 differs from rdf:about, when built, then refuse it."""
         class_and_code = (
@@ -410,6 +441,31 @@ class ReleaseArchiveTest(MCPSessionTestCase):
                 "conflicting then matching",
                 b"<NHC0>C999999</NHC0>\n        <NHC0>C104597</NHC0>",
             ),
+        )
+        for order, literals in cases:
+            with self.subTest(order=order):
+                owl = self.owl.replace(
+                    class_and_code,
+                    class_and_code.replace(b"<NHC0>C104597</NHC0>", literals, 1),
+                    1,
+                )
+                self.mirror.replies[archive_path(RELEASE)] = Reply(body=zip_owl(owl), headers=ZIP)
+
+                error = self.refused()
+
+                self.assertEqual(error["code"], "upstream_unavailable", error)
+
+    def test_class_with_empty_duplicate_nhc0_is_refused_in_either_order(self):
+        """Given an empty duplicate NHC0, when built, then refuse regardless of its order."""
+        class_and_code = (
+            b'    <owl:Class rdf:about="'
+            b"http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#C104597"
+            b'">\n        <NHC0>C104597</NHC0>'
+        )
+        self.assertEqual(self.owl.count(class_and_code), 1)
+        cases = (
+            ("empty then valid", b"<NHC0></NHC0>\n        <NHC0>C104597</NHC0>"),
+            ("valid then empty", b"<NHC0>C104597</NHC0>\n        <NHC0></NHC0>"),
         )
         for order, literals in cases:
             with self.subTest(order=order):
