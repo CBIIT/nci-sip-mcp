@@ -190,6 +190,75 @@ class EvidenceCollectionTest(unittest.TestCase):
         )
 
 
+class CallerEnvironmentArgvTest(unittest.TestCase):
+    def test_caller_pythonpath_is_forwarded_as_a_pdm_environment_option(self):
+        code = "pass"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            work = create_project(root / "work", pyproject=SUBJECT)
+            caller_pythonpath = str(root / "caller path")
+            environment = {**os.environ, "PYTHONPATH": caller_pythonpath}
+            result, text = launch_with_evidence(
+                "python", "-c", code, cwd=work, timeout=120, environment=environment
+            )
+
+        fields = evidence_fields(text)
+        self.assertEqual((result.returncode, result.stdout), (0, ""), text)
+        self.assertEqual(fields.get("outcome"), "returncode=0", text)
+        self.assertEqual(fields.get("cwd"), str(work), text)
+        self.assertEqual(fields.get("interpreter"), sys.executable, text)
+        self.assertEqual(fields.get("stdout"), "", text)
+        self.assertEqual(fields.get("stderr"), result.stderr, text)
+        argv = fields.get("argv", [])
+        expected_prefix = [
+            shutil.which("pdm"),
+            "run",
+            "--project",
+            fields.get("project"),
+            "--working-dir",
+            str(work),
+        ]
+        self.assertEqual(argv[: len(expected_prefix)], expected_prefix, text)
+        self.assertEqual(argv[-3:], ["python", "-c", code], text)
+        self.assertIn(
+            ["--env", f"PYTHONPATH={caller_pythonpath}"],
+            [argv[index : index + 2] for index in range(len(argv) - 1)],
+            text,
+        )
+
+    def test_absent_caller_pythonpath_does_not_add_a_pdm_environment_option(self):
+        code = "import os; print(os.environ.get('PYTHONPATH', '<absent>'))"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            work = create_project(root / "work", pyproject=SUBJECT)
+            environment = os.environ.copy()
+            environment.pop("PYTHONPATH", None)
+            result, text = launch_with_evidence(
+                "python", "-c", code, cwd=work, timeout=120, environment=environment
+            )
+
+        fields = evidence_fields(text)
+        self.assertEqual((result.returncode, result.stdout), (0, "<absent>\n"), text)
+        self.assertEqual(fields.get("outcome"), "returncode=0", text)
+        self.assertEqual(fields.get("cwd"), str(work), text)
+        self.assertEqual(fields.get("interpreter"), sys.executable, text)
+        self.assertEqual(fields.get("stdout"), "<absent>\n", text)
+        self.assertEqual(fields.get("stderr"), result.stderr, text)
+        expected_argv = [
+            shutil.which("pdm"),
+            "run",
+            "--project",
+            fields.get("project"),
+            "--working-dir",
+            str(work),
+            "python",
+            "-c",
+            code,
+        ]
+        self.assertEqual(fields.get("argv"), expected_argv, text)
+        self.assertNotIn("--env", fields.get("argv", []), text)
+
+
 SWAP_THEN_WAIT = """
 import os, pathlib, threading
 root = pathlib.Path(os.environ["PDM_PROJECT_ROOT"])
