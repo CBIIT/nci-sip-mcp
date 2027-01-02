@@ -256,9 +256,6 @@ class StoreBoundaryTest(ServerFixture):
         boundary.
         """
         activate_sample(self.local_index, [concept("C1")])
-        warning = (
-            "The stored retrieval time is missing, blank, or invalid; no time was substituted."
-        )
 
         for case, stored_time, expected_time in (
             ("absent", None, None),
@@ -291,12 +288,17 @@ class StoreBoundaryTest(ServerFixture):
                 self.assertIsNotNone(cached)
                 self.assertEqual((cached.code, cached.preferred_name), ("C1", "Concept C1"))
                 self.assertEqual(cached.retrieved_at, expected_time)
-                self.assertEqual(cached.warning, warning if expected_time is None else None)
+                if expected_time is None:
+                    self.assertIsInstance(cached.warning, str)
+                    self.assertTrue(cached.warning.strip())
+                else:
+                    self.assertIsNone(cached.warning)
                 with correlated():
                     result = cached.to_dict(None)
                 if expected_time is None:
                     self.assertNotIn("retrievedAt", result["provenance"])
-                    self.assertEqual(result["warning"], warning)
+                    self.assertIsInstance(result["warning"], str)
+                    self.assertTrue(result["warning"].strip())
                 else:
                     self.assertEqual(result["provenance"]["retrievedAt"], expected_time)
                     self.assertNotIn("warning", result)

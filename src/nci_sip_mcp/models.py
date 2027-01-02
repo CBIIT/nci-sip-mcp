@@ -16,7 +16,7 @@ from pathlib import PurePath
 from typing import Any
 
 from .errors import PlatformError, call_correlation_id
-from .results import ConceptProvenance, ReleaseReference, _ProvenanceFields
+from .results import IndexedConceptProvenance, ReleaseReference, _ProvenanceFields
 from .validation import Polarity, ProvenanceSource, ServedBy
 
 _fixture_upstream: ContextVar[bool] = ContextVar("fixture_upstream", default=False)
@@ -263,10 +263,10 @@ class NcitConcept:
     raw: dict[str, object] = field(default_factory=dict)
     origin: dict[str, str] | None = None
 
-    def provenance(self, source_uri: str | None) -> ConceptProvenance:
+    def provenance(self, source_uri: str | None) -> IndexedConceptProvenance:
         surface, served_by = _ORIGINS[self.source]
         served_by = "fixture" if served_by == "live" and _fixture_upstream.get() else served_by
-        data: ConceptProvenance = {
+        data: IndexedConceptProvenance = {
             "release": self._release_reference(),
             "source": surface,
             "servedBy": served_by,
@@ -286,14 +286,14 @@ class NcitConcept:
         return data
 
     def _set_provenance_fields(
-        self, data: ConceptProvenance, source_uri: str | None, served_by: str
+        self, data: IndexedConceptProvenance, source_uri: str | None, served_by: str
     ) -> None:
         if self.retrieved_at is not None and self.retrieved_at.strip():
             data["retrievedAt"] = self.retrieved_at
         if source_uri and served_by != "index":
             data["sourceUri"] = source_uri
 
-    def _set_provenance_origins(self, data: ConceptProvenance, served_by: str) -> None:
+    def _set_provenance_origins(self, data: IndexedConceptProvenance, served_by: str) -> None:
         upstream = upstream_origin(self.raw) if served_by != "index" else {}
         if upstream:
             data["upstream"] = upstream

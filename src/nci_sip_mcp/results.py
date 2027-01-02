@@ -158,8 +158,8 @@ class GraphProvenance(_ProvenanceFields):
     release: NotRequired[ReleaseReference]
 
 
-class ConceptProvenance(TypedDict):
-    """Concept provenance may omit a bad stored retrieval time without widening other records."""
+class IndexedConceptProvenance(TypedDict):
+    """An indexed concept may omit an unusable stored retrieval time."""
 
     source: ProvenanceSource
     servedBy: ServedBy
@@ -269,7 +269,7 @@ class ConceptResult(TypedDict):
     status: NotRequired[str]
     statuses: NotRequired[list[str]]
     evidence: dict[str, Any]
-    provenance: ConceptProvenance
+    provenance: IndexedConceptProvenance
     fallback: NotRequired[Fallback]
     warning: NotRequired[str]
 
@@ -388,7 +388,7 @@ class ClassificationSchemesResult(TypedDict):
     provenance: NotRequired[Provenance]
 
 
-class Concept(TypedDict):
+class _ConceptFields(TypedDict):
     code: str
     terminology: str
     name: str
@@ -396,12 +396,19 @@ class Concept(TypedDict):
     status: NotRequired[str]
     statuses: NotRequired[list[str]]
     leaf: NotRequired[bool]
-    provenance: ConceptProvenance
     warning: NotRequired[str]
     synonyms: NotRequired[list[dict[str, Any]]]
     definitions: NotRequired[list[dict[str, Any]]]
     properties: NotRequired[list[dict[str, Any]]]
     semanticType: NotRequired[list[str]]
+
+
+class Concept(_ConceptFields):
+    provenance: Provenance
+
+
+class IndexedConcept(_ConceptFields):
+    provenance: IndexedConceptProvenance
 
 
 class ConceptBatch(TypedDict):
@@ -653,7 +660,7 @@ class RelationshipsResult(TypedDict):
 
 
 class RankedConcept(TypedDict):
-    concept: Concept
+    concept: Concept | IndexedConcept
     score: NotRequired[float]
     matchedOn: NotRequired[str]
 

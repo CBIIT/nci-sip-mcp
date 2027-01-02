@@ -522,9 +522,10 @@ def search(
     for that item; sample records keep their EVS batch arrival time. It has no
     `sourceUri` or `upstream`, which only an upstream read carries. A search
     with no hit carries the `provenance` itself.
-    A stored record with missing, blank, or invalid retrieval time is returned without
-    `provenance.retrievedAt`
-    and with a warning on that concept; the server never assigns the time of this call.
+    An index-served concept whose stored retrieval time is missing, blank, nontext, date-only,
+    zone-less or otherwise invalid is returned without `provenance.retrievedAt` and with a warning;
+    the server never assigns the time of this call. Live results carry a time-zone-aware
+    `retrievedAt`.
     A first-page command-line search without a named release uses the active index when its turn
     begins; after an eligible failed attempt, its retry uses the index active then, even if the
     release changed.
@@ -572,8 +573,9 @@ def lookup(
 
     Both live and cached concepts show `active` and `status` when supplied by EVS; a cached
     concept from a release archive with two or more status values has `statuses` instead.
-    A cached record whose retrieval time is missing, blank, or invalid is returned without
-    `provenance.retrievedAt` and with a warning; the server never assigns the time of this call.
+    The index fallback may omit `provenance.retrievedAt` only when its stored time is missing,
+    blank, nontext, date-only, zone-less or otherwise invalid; it carries a warning, and the server
+    never assigns the time of this call. Live EVS answers carry a time-zone-aware `retrievedAt`.
     When the local index holds a different release than the current
     one, the call fails with `release_mismatch` for every code, so that
     results from two releases are never mixed. `live_only=true` skips both

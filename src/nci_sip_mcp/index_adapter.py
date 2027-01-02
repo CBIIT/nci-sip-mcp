@@ -142,8 +142,10 @@ def _usable_retrieval_time(value: object) -> str | None:
         return None
     timestamp = value[:-1] + "+00:00" if value.endswith("Z") else value
     try:
-        datetime.fromisoformat(timestamp)
+        parsed = datetime.fromisoformat(timestamp)
     except ValueError:
+        return None
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
         return None
     return value
 
