@@ -363,6 +363,45 @@ class ServerFixture(MCPSessionTestCase):
 
 
 class ConceptStageTest(ServerFixture):
+    def test_semantic_type_request_uses_live_deprecation_without_exposing_properties(self):
+        """Given EVS has an active DEFAULT concept with a live deprecation property and P106,
+        when MCP get_concept and get_concepts request semanticType, then both report retired,
+        preserve source fields, return the semantic type without properties, and select properties
+        upstream. Regression: deriving stage only when properties are caller-selected loses the
+        live retirement signal. Coverage gap: neither MCP entry point covered this combination.
+        Interface: public MCP calls backed by include-aware FakeEVS.
+        """
+        code = "C900010"
+        self.evs.concepts = {
+            code: concept(
+                code,
+                active=True,
+                conceptStatus="DEFAULT",
+                properties=[
+                    {"code": "owl:deprecated", "type": "deprecated", "value": "true"},
+                    {"code": "P106", "type": "Semantic_Type", "value": "Kind"},
+                ],
+            ),
+        }
+        requests = (
+            ("get_concept", {"code": code, "include": ["semanticType"]}),
+            ("get_concepts", {"codes": [code], "include": ["semanticType"]}),
+        )
+
+        for tool, arguments in requests:
+            with self.subTest(tool=tool):
+                failed, result = self.call(tool, **arguments)
+
+                self.assertFalse(failed, result)
+                row = result if tool == "get_concept" else result["concepts"][0]
+                self.assertIs(row["active"], True)
+                self.assertEqual(row["status"], "DEFAULT")
+                self.assertEqual(row["semanticType"], ["Kind"])
+                self.assertNotIn("properties", row)
+                self.assertEqual(row.get("stage"), "retired")
+
+        self.assertEqual(self.evs.includes, ["minimal,properties", "minimal,properties"])
+
     def test_live_deprecation_property_marks_concept_retired_without_changing_source_fields(self):
         """Given live EVS includes owl:deprecated=true on an active DEFAULT concept,
         when MCP get_concept requests properties, then stage is retired while active, status,
