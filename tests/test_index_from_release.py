@@ -2,9 +2,10 @@ import io
 import json
 import os
 import socket
+import sqlite3
 import sys
 import threading
-from contextlib import nullcontext, redirect_stderr, redirect_stdout
+from contextlib import closing, nullcontext, redirect_stderr, redirect_stdout
 from errno import EINVAL, ENOSPC
 from hashlib import sha256
 from http.server import HTTPServer
@@ -1343,9 +1344,66 @@ class ReleaseArchiveTest(MCPSessionTestCase):
 
     def test_mcp_retired_search_includes_a_concept_with_retirement_not_first(self):
         self.succeeded("index-activate", self.built()["buildId"])
+        archived = self.indexed("Treatment")
+        self.assertEqual(archived["code"], "C15368")
+        self.assertIs(archived["active"], False)
+        self.assertEqual(archived["raw"]["statuses"], ["Retired_Concept"])
         statuses = ["Header_Concept", "Obsolete_Concept", "Retired_Concept"]
         metadata = terminology_row(RELEASE, DATE) | {
             "metadata": {"retiredStatusValue": "Retired_Concept", "conceptStatuses": statuses}
+        }
+        self.mirror.replies[REST_TERMINOLOGIES] = Reply(
+            body=json.dumps([metadata]).encode(), headers={"Content-Type": "application/json"}
+        )
+        self.settings = Settings.from_env()
+        self.context = Context(self.settings)
+        for mode in ("semantic", "hybrid"):
+            with self.subTest(mode=mode):
+                response = self.session(
+                    lambda client, search_mode=mode: client.call_tool(
+                        "search_concepts",
+                        {
+                            "terminology": "ncit",
+                            "release": RELEASE,
+                            "query": "Leukemia",
+                            "mode": search_mode,
+                            "retired": "only",
+                            "limit": 10,
+                        },
+                    )
+                )
+                self.assertFalse(response.is_error, response.structured_content)
+                hits = response.structured_content["results"]
+                self.assertCountEqual(
+                    [(row["concept"]["code"], row["concept"]["active"]) for row in hits],
+                    [("C15368", False), ("C27267", False)],
+                )
+                for hit in hits:
+                    concept = hit["concept"]
+                    self.assertIn(
+                        "Retired_Concept",
+                        [concept.get("status"), *concept.get("statuses", [])],
+                        hit,
+                    )
+
+    def test_mcp_retired_search_warns_on_an_active_archive_concept_marked_retired(self):
+        self.succeeded("index-activate", self.built()["buildId"])
+        with closing(sqlite3.connect(self.index.store.path)) as connection, connection:
+            changed = connection.execute(
+                "UPDATE records SET payload = json_set(payload, ?, json(?)) WHERE key = ?",
+                ("$.raw.active", "true", "C15368"),
+            )
+            self.assertEqual(changed.rowcount, 1)
+        stored = self.indexed("Treatment")
+        self.assertEqual(stored["code"], "C15368")
+        self.assertIs(stored["active"], True)
+        self.assertEqual(stored["raw"]["statuses"], ["Retired_Concept"])
+
+        metadata = terminology_row(RELEASE, DATE) | {
+            "metadata": {
+                "retiredStatusValue": "Retired_Concept",
+                "conceptStatuses": ["Retired_Concept"],
+            }
         }
         self.mirror.replies[REST_TERMINOLOGIES] = Reply(
             body=json.dumps([metadata]).encode(), headers={"Content-Type": "application/json"}
@@ -1358,7 +1416,7 @@ class ReleaseArchiveTest(MCPSessionTestCase):
                 {
                     "terminology": "ncit",
                     "release": RELEASE,
-                    "query": "Leukemia",
+                    "query": "Treatment",
                     "mode": "semantic",
                     "retired": "only",
                     "limit": 10,
@@ -1366,10 +1424,15 @@ class ReleaseArchiveTest(MCPSessionTestCase):
             )
         )
         self.assertFalse(response.is_error, response.structured_content)
-        hits = response.structured_content["results"]
-        self.assertCountEqual(
-            [(row["concept"]["code"], row["concept"]["active"]) for row in hits],
-            [("C15368", False), ("C27267", False)],
+        result = response.structured_content
+        self.assertEqual(result["totalKnown"], 2)
+        hits = {hit["concept"]["code"]: hit["concept"] for hit in result["results"]}
+        self.assertEqual(set(hits), {"C15368", "C27267"})
+        concept = hits["C15368"]
+        self.assertIs(concept["active"], True)
+        self.assertIn("Retired_Concept", [concept.get("status"), *concept.get("statuses", [])])
+        self.assertEqual(
+            concept["warning"], "Stored retirement status conflicts with the retired-only filter."
         )
 
     def test_successful_file_build_does_not_contact_evs_rest(self):

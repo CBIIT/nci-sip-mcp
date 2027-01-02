@@ -2,11 +2,13 @@ import copy
 import json
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from pathlib import Path
+from threading import Event
 from unittest.mock import patch
 
-from index_cases import inactive_build
+from index_cases import inactive_build, rewrite_payload
 
 from fakes import FakeEVS, captured, concept, records, release, terminology_row
 from nci_sip_mcp import indexing
@@ -70,6 +72,7 @@ NEOPLASM = concept(
     ],
 )
 KINASE = concept("C40704", "Receptor Tyrosine Kinase Inhibition")
+SAMPLE_UPDATE_WAIT_SECONDS = 10
 
 
 class HandlerTestCase(unittest.TestCase):
@@ -98,6 +101,35 @@ class HandlerTestCase(unittest.TestCase):
         self.assertTrue(is_error_record(result), result)
         self.assertEqual(result["error"]["code"], code, result)
         self.assertTrue(result["error"]["message"])
+
+
+class CachedLookupRecordTest(HandlerTestCase):
+    def test_cached_lookup_warns_and_omits_a_blank_stored_retrieval_time(self):
+        """Given an outage and a cached record with blank time, lookup returns it without inventing.
+
+        A regression that turns the cached record into an error or timestamps it with this call's
+        time loses the caller's only available copy or misstates its provenance. Existing fallback
+        coverage has only valid timestamps; the registered lookup boundary owns this fallback
+        contract and the per-record warning. The public MCP surface has no `lookup` tool, so this
+        invokes the registered operation that actually owns cache fallback.
+        """
+        indexed = invoke(self.context, "index_codes", ["C3262"])
+        self.assertEqual(indexed["concepts"], 1)
+        rewrite_payload(self.local_index, "C3262", "$.retrievedAt", "")
+        self.evs.errors = {"get_concept": UpstreamUnavailableError("offline")}
+
+        result = invoke(self.context, "lookup", "C3262")
+
+        self.assertFalse(is_error_record(result), result)
+        self.assertEqual(result["code"], "C3262")
+        self.assertEqual(result["provenance"]["source"], "evs_index")
+        self.assertEqual(result["provenance"]["servedBy"], "index")
+        self.assertEqual(result["fallback"]["reason"], "upstream_unavailable")
+        self.assertNotIn("retrievedAt", result["provenance"])
+        self.assertEqual(
+            result["warning"],
+            "The stored retrieval time is missing, blank, or invalid; no time was substituted.",
+        )
 
 
 class LookupTest(HandlerTestCase):
@@ -690,6 +722,66 @@ class FailureHandlingTest(HandlerTestCase):
         self.assertIn("retry the update of the sample", result["error"]["message"])
         self.assertEqual(self.context.index.get_active_manifest().build_id, replacement.build_id)
         self.assertIsNone(self.context.index.get_concept_snapshot("C3262")[1])
+
+    def test_concurrent_sample_updates_keep_the_first_activation_in_either_completion_order(self):
+        markers = {
+            "C40704": "Receptor Tyrosine Kinase Inhibition",
+            "C12922": "Concept C12922",
+        }
+
+        for order in (("C40704", "C12922"), ("C12922", "C40704")):
+            with (
+                self.subTest(first_to_activate=order[0]),
+                tempfile.TemporaryDirectory() as directory,
+            ):
+                context = Context(
+                    Settings(data_dir=Path(directory)),
+                    evs=self.evs,
+                    embedding_provider=HashingEmbeddingProvider(),
+                )
+                indexing.open_index(context)
+                self.assertFalse(is_error_record(invoke(context, "index_codes", ["C3262"])))
+
+                entered = {code: Event() for code in markers}
+                release = {code: Event() for code in markers}
+                provider = context.embedding_provider
+                embed = provider.embed
+
+                def pause_each_update(texts, *, entered=entered, release=release, embed=embed):
+                    texts = list(texts)
+                    (code,) = [code for code, marker in markers.items() if marker in str(texts)]
+                    entered[code].set()
+                    if not release[code].wait(SAMPLE_UPDATE_WAIT_SECONDS):
+                        raise TimeoutError(f"The test did not release the {code} sample update")
+                    return embed(texts)
+
+                with (
+                    patch.object(provider, "embed", side_effect=pause_each_update),
+                    ThreadPoolExecutor(max_workers=2) as pool,
+                ):
+                    updates = {
+                        code: pool.submit(invoke, context, "index_codes", [code])
+                        for code in markers
+                    }
+                    try:
+                        self.assertTrue(
+                            all(
+                                event.wait(SAMPLE_UPDATE_WAIT_SECONDS) for event in entered.values()
+                            )
+                        )
+                        release[order[0]].set()
+                        first = updates[order[0]].result(timeout=SAMPLE_UPDATE_WAIT_SECONDS)
+                        release[order[1]].set()
+                        second = updates[order[1]].result(timeout=SAMPLE_UPDATE_WAIT_SECONDS)
+                    finally:
+                        for event in release.values():
+                            event.set()
+
+                self.assertFalse(is_error_record(first), first)
+                self.assertTrue(is_error_record(second), second)
+                self.assertIn("retry the update of the sample", second["error"]["message"])
+                self.assertIsNotNone(context.index.get_concept_snapshot(order[0])[1])
+                self.assertIsNone(context.index.get_concept_snapshot(order[1])[1])
 
     def test_unusable_database_has_private_operator_path_and_safe_errors(self):
         self.index()

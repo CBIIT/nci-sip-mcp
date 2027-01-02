@@ -111,9 +111,13 @@ search_concepts:
     platform returns them), or alone (retired only), where retirement is a concept status the
     search can select: the listing's metadata.retiredStatusValue is among its
     metadata.conceptStatuses, and that status is what is sent. On 2 October 2026 this holds
-    for NCIt alone. Every mode takes the same two values. Search cannot leave retired
-    concepts out: the platform offers no such selection, and each result's active and status
-    let a caller drop them itself. A semantic or hybrid result from an index built from a
+    for NCIt alone. Every mode takes the same two values. A returned record whose status and
+    active flag conflict with the requested retired status is kept, with both values unchanged
+    and a warning on that concept; it does not discard the page. A response-level status-filter
+    echo mismatch remains an error. The check is page-scoped, and totalKnown is not rescanned.
+    An MCP first-page retry never changes its selected release; a replacement must still serve it.
+    Search cannot leave retired concepts out: the platform offers no such selection, and each
+    result's active and status let a caller drop them itself. A semantic or hybrid result from an index built from a
     release archive has no status when the file gives two or more status values; statuses then
     lists them all in file order.
     Lexical and typeahead accept one property code/name with one exact propertyValue, and

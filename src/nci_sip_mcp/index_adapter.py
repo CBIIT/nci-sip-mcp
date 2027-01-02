@@ -4,6 +4,7 @@ import logging
 from collections.abc import Generator, Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import replace
+from datetime import datetime
 from pathlib import Path
 from threading import TIMEOUT_MAX, Lock
 
@@ -110,8 +111,8 @@ def manifest_record(manifest: Manifest) -> IndexManifest:
 
 def _ncit_concept(record: Record, manifest: IndexManifest) -> NcitConcept:
     match record.payload:
-        case {"raw": dict(raw), "retrievedAt": str(retrieved_at)}:
-            pass
+        case {"raw": dict(raw)}:
+            retrieved_at = _usable_retrieval_time(record.payload.get("retrievedAt"))
         case _:
             raise IndexIdentityError("The stored concept was not written by this server")
     if (raw.get("code"), raw.get("terminology"), raw.get("version")) != (
@@ -120,7 +121,13 @@ def _ncit_concept(record: Record, manifest: IndexManifest) -> NcitConcept:
         manifest.release_version,
     ):
         raise IndexIdentityError("The stored EVS payload does not match the NCIt index identity")
-    concept = normalize_concept(raw, manifest.release_date, "active_cache", retrieved_at)
+    concept = normalize_concept(
+        raw,
+        manifest.release_date,
+        "active_cache",
+        retrieved_at,
+        use_current_time=retrieved_at is not None,
+    )
     match record.payload.get("origin"):
         case {"archive": str(archive), "member": str(member), "sha256": str(digest)}:
             return replace(concept, origin={"archive": archive, "member": member, "sha256": digest})
@@ -128,6 +135,17 @@ def _ncit_concept(record: Record, manifest: IndexManifest) -> NcitConcept:
             return concept
         case _:
             raise IndexIdentityError("The stored concept names no usable archive")
+
+
+def _usable_retrieval_time(value: object) -> str | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    timestamp = value[:-1] + "+00:00" if value.endswith("Z") else value
+    try:
+        datetime.fromisoformat(timestamp)
+    except ValueError:
+        return None
+    return value
 
 
 def _search_hit(hit: Hit, manifest: IndexManifest) -> SearchHit:
@@ -290,11 +308,12 @@ class LocalIndexAdapter:
 
     def _check_active_search_identity(
         self, requested_release: str | None, build_id: str | None
-    ) -> None:
+    ) -> IndexManifest:
         active = self.get_active_manifest()
         if active is None:
             raise NoActiveIndexError("No active NCIt index is available")
         _require_expected(active, requested_release, build_id)
+        return active
 
     def search_page(
         self,
@@ -309,15 +328,29 @@ class LocalIndexAdapter:
         retired_status: str | None = None,
     ) -> tuple[list[SearchHit], int, IndexManifest]:
         query, limit, mode = validate_search(query, limit, mode, maximum=MAX_INDEX_SEARCH_LIMIT)
-        # Before the query is embedded, and again on the page: the active build can change between.
-        self._check_active_search_identity(requested_release, build_id)
         condition = (
             Filter()
             if retired_status is None
             else Filter(any_of={STATUS_ATTRIBUTE: (retired_status,)})
         )
+        if build_id is None:
+            return self._first_page(
+                query,
+                embedding_provider,
+                limit,
+                mode,
+                requested_release,
+                offset,
+                condition,
+            )
+
+        # A continuation is bound to the build that produced its cursor.
+        active = self._check_active_search_identity(requested_release, build_id)
+        expected_release = requested_release or active.release_version
         try:
             with _one_search_at_a_time():
+                current = self._check_active_search_identity(expected_release, build_id)
+                _require_expected(current, expected_release, active.build_id)
                 page = self._index_for(embedding_provider).search_page(
                     query, limit=limit, mode=_MODES[mode], offset=offset, condition=condition
                 )
@@ -326,9 +359,90 @@ class LocalIndexAdapter:
         except IndexCompatibilityError, IndexStateError:
             # A replacement model, or the removal of the build that is read, can fail before the
             # engine returns the page's manifest.
-            if build_id is not None:
-                self._check_active_search_identity(requested_release, build_id)
+            current = self._check_active_search_identity(expected_release, build_id)
+            _require_expected(current, expected_release, active.build_id)
             raise
         manifest = manifest_record(page.manifest)
-        _require_expected(manifest, requested_release, build_id)
+        _require_expected(manifest, expected_release, build_id)
+        _require_expected(manifest, expected_release, active.build_id)
         return [_search_hit(hit, manifest) for hit in page.hits], page.total, manifest
+
+    def _first_page(
+        self,
+        query: str,
+        embedding_provider: EmbeddingProvider,
+        limit: int,
+        mode: str,
+        requested_release: str | None,
+        offset: int,
+        condition: Filter,
+    ) -> tuple[list[SearchHit], int, IndexManifest]:
+        for attempt in range(2):
+            result = self._first_page_attempt(
+                query,
+                embedding_provider,
+                limit,
+                mode,
+                requested_release,
+                offset,
+                condition,
+                can_retry=attempt == 0,
+            )
+            if result is not None:
+                return result
+        raise AssertionError("The first-page retry loop ended without a result or exception")
+
+    def _first_page_attempt(
+        self,
+        query: str,
+        embedding_provider: EmbeddingProvider,
+        limit: int,
+        mode: str,
+        requested_release: str | None,
+        offset: int,
+        condition: Filter,
+        *,
+        can_retry: bool,
+    ) -> tuple[list[SearchHit], int, IndexManifest] | None:
+        active: IndexManifest | None = None
+        try:
+            with _one_search_at_a_time():
+                # The turn owns the initial build choice for a page without a cursor.
+                active = self._check_active_search_identity(requested_release, None)
+                expected_release = requested_release or active.release_version
+                page = self._index_for(embedding_provider).search_page(
+                    query, limit=limit, mode=_MODES[mode], offset=offset, condition=condition
+                )
+                manifest = manifest_record(page.manifest)
+                _require_expected(manifest, expected_release, active.build_id)
+        except IndexQueryError as error:
+            raise InputValidationError(str(error), "query") from None
+        except (IndexCompatibilityError, IndexStateError, PlatformError) as error:
+            if self._can_retry_first_page(error, active, requested_release, can_retry):
+                return None
+            raise
+        return [_search_hit(hit, manifest) for hit in page.hits], page.total, manifest
+
+    def _can_retry_first_page(
+        self,
+        error: IndexCompatibilityError | IndexStateError | PlatformError,
+        active: IndexManifest | None,
+        requested_release: str | None,
+        can_retry: bool,
+    ) -> bool:
+        if not can_retry or active is None:
+            return False
+        if isinstance(error, PlatformError) and error.code != "cursor_expired":
+            return False
+        current = self.get_active_manifest()
+        if current is None:
+            raise NoActiveIndexError("No active NCIt index is available") from None
+        return self._same_release_replacement(active, current, requested_release)
+
+    @staticmethod
+    def _same_release_replacement(
+        active: IndexManifest, current: IndexManifest, requested_release: str | None
+    ) -> bool:
+        if requested_release is not None and current.release_version != requested_release:
+            raise index_release_error(requested_release, current.release_version) from None
+        return current.build_id != active.build_id
