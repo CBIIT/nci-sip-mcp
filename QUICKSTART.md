@@ -423,9 +423,9 @@ An item read from those endpoints in this call reports `servedBy: fixture` in fi
 and `servedBy: live` otherwise, even when live mode addresses a local stub. The configured
 mode determines the label, not the hostname. NCIt index items and lookup's index fallback
 remain `servedBy: index`; source, URL, upstream origin, release and any usable recorded retrieval
-time are unchanged.
-If a stored concept's retrieval time is missing, blank, or invalid, the item omits `retrievedAt`
-and carries a warning; the server does not replace it with the current time.
+time are unchanged. An indexed concept whose stored time is missing, blank, nontext, date-only,
+zone-less or otherwise invalid omits `retrievedAt` with a warning; the server never substitutes a
+new time. Live concept responses always carry their retrieval time.
 
 ### Compact tool mode
 
@@ -561,9 +561,9 @@ all in file order. `deprecatedWithoutRetiredStatus` counts deprecated concepts t
 Retired-only search keeps a returned concept whose status and `active` flag conflict, preserving
 both and adding a warning to that concept. A source-level status-filter mismatch remains an error.
 The check is page-scoped; the server does not scan all matching concepts before reporting
-`totalKnown`. A missing, blank, or invalid stored retrieval time is omitted with a warning, never
-replaced with the current time. `search` only sees what has been indexed; no MCP tool builds the
-index.
+`totalKnown`. An indexed concept whose stored retrieval time is missing, blank, nontext, date-only,
+zone-less or otherwise invalid omits `retrievedAt` with a warning; it is never replaced with the
+current time. `search` only sees what has been indexed; no MCP tool builds the index.
 
 For a full release, follow the [NCIt semantic index guide](docs/ncit-semantic-index.md#build-evaluate-and-activate):
 release reconciliation, separate field embeddings, calibrated evaluation, explicit activation and
@@ -887,7 +887,7 @@ not. The same fields everywhere:
 | `release` | `{terminology, identifier, date?}` of the terminology release the item was read from; `date` is left out when the supplying surface gave none. `list_mapsets` omits `release`: mapsets have their own versions. Graph provenance uses only the NCIt graph's version/date and omits `release` entirely when its version is absent. EVS concept provenance still requires a release |
 | `source` | `evs_rest` for EVS REST, `evs_fhir` for EVS FHIR expansion, `evs_index` for the local NCIt index |
 | `servedBy` | `live` or `fixture` for a configured-upstream read, following `NCI_SIP_UPSTREAM_MODE`; `index` for local NCIt content. The record also permits `cache`; the current lookup fallback reports `index` |
-| `retrievedAt` | When the item was retrieved; for an indexed concept, when it was read from EVS for the index, which a rebuild does not change |
+| `retrievedAt` | An ISO-8601 date-time with a time zone; for an indexed concept, when it was read from EVS for the index, which a rebuild does not change |
 | `sourceUri` | The upstream URL read for the item or resource, including query parameters. A cached upstream answer retains its original URL. Absent on NCIt index items and when no upstream URL was read |
 | `correlationId` | The call's `_meta.correlationId`, or one the server generated; the same in every item of the call and in the error record |
 | `upstream` | Origin fields the platform supplied, unchanged, including in a cached upstream answer. Joined handling may bundle those fields with their actual request origins: GDC values name the map row and separately read map-set record/URI; grounding retains that GDC origin even for an empty hop. Result-level provenance retains the origin of the concept, mapset or graphs read even when no rows match. Absent on NCIt index items and where no answer supplied origin fields (release reports, caDSR call-level provenance and empty search pages) |

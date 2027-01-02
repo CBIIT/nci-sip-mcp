@@ -247,23 +247,25 @@ class StoreBoundaryTest(ServerFixture):
     def test_snapshot_returns_a_concept_when_stored_retrieval_time_is_unusable(self):
         """Given a stored concept has no usable retrieval time,
         When a caller reads it from IndexPort.get_concept_snapshot,
-        Then the concept remains available without retrieved_at/retrievedAt and with a warning.
+        Then date-only and offset-free times are omitted with a warning, while a zoned time
+        remains available unchanged.
 
-        A regression could drop usable concept data or expose an unusable value as provenance.
-        Existing coverage handles only absent and empty times, not null, nontext, or invalid dates;
-        this exercises the real IndexPort.get_concept_snapshot boundary.
+        A regression could drop usable concept data, expose an unusable value as provenance, or
+        discard a valid time. Existing coverage does not distinguish calendar dates and naive
+        datetimes from zoned timestamps; this exercises the real IndexPort.get_concept_snapshot
+        boundary.
         """
         activate_sample(self.local_index, [concept("C1")])
-        warning = (
-            "The stored retrieval time is missing, blank, or invalid; no time was substituted."
-        )
 
-        for case, stored_time in (
-            ("absent", None),
-            ("empty string", ""),
-            ("JSON null", None),
-            ("nontext", 123),
-            ("invalid date", "not-a-date"),
+        for case, stored_time, expected_time in (
+            ("absent", None, None),
+            ("empty string", "", None),
+            ("JSON null", None, None),
+            ("nontext", 123, None),
+            ("invalid date", "not-a-date", None),
+            ("date only", "2026-10-01", None),
+            ("datetime without offset", "2026-10-01T12:30:00", None),
+            ("zoned datetime", "2026-10-01T12:30:00+03:00", "2026-10-01T12:30:00+03:00"),
         ):
             with self.subTest(case=case):
                 if case == "absent":
@@ -285,12 +287,21 @@ class StoreBoundaryTest(ServerFixture):
                 self.assertIsNotNone(manifest)
                 self.assertIsNotNone(cached)
                 self.assertEqual((cached.code, cached.preferred_name), ("C1", "Concept C1"))
-                self.assertIsNone(cached.retrieved_at)
-                self.assertEqual(cached.warning, warning)
+                self.assertEqual(cached.retrieved_at, expected_time)
+                if expected_time is None:
+                    self.assertIsInstance(cached.warning, str)
+                    self.assertTrue(cached.warning.strip())
+                else:
+                    self.assertIsNone(cached.warning)
                 with correlated():
                     result = cached.to_dict(None)
-                self.assertNotIn("retrievedAt", result["provenance"])
-                self.assertEqual(result["warning"], warning)
+                if expected_time is None:
+                    self.assertNotIn("retrievedAt", result["provenance"])
+                    self.assertIsInstance(result["warning"], str)
+                    self.assertTrue(result["warning"].strip())
+                else:
+                    self.assertEqual(result["provenance"]["retrievedAt"], expected_time)
+                    self.assertNotIn("warning", result)
 
     def test_a_payload_of_another_concept_is_refused_instead_of_answering_for_the_code(self):
         activate_sample(self.local_index, [concept("C1", "Target")])

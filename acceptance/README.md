@@ -263,7 +263,8 @@ Upstream item provenance must report the declared mode exactly: `servedBy: fixtu
 fixture run, `servedBy: live` in a live run. Discovery and the registry resource assert that
 value from the harness target's mode, not the endpoint hostname. NCIt index provenance stays
 `index` in either mode, including lookup's index fallback. Source, URL, release, retrieval time
-and upstream origin fields are not relabeled; report-level execution mode remains separate
+and upstream origin fields are not relabeled; only an index-served concept may omit an unusable
+stored time with a warning. Report-level execution mode remains separate
 from an individual item's serving location.
 
 Live-capable cases are explicitly marked; scenario cases remain fixture-only.

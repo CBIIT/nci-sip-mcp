@@ -18,10 +18,26 @@ from nci_sip_mcp.validation import PROFILES, RELEASE_CHANNELS, UPSTREAM_MODES
 from test_server import ServerFixture, pinned
 
 RECORDED = Path(__file__).parents[1] / "acceptance/fixtures/recorded"
+PROVENANCE_IDENTITY_FIELDS = {"source", "servedBy", "release", "correlationId"}
 
 
 def recorded(name):
     return json.loads((RECORDED / f"{name}.json").read_text())["response"]["body"]
+
+
+def provenance_schemas(schema):
+    """The published schema nodes that describe a provenance record."""
+    found, pending = [], [schema]
+    while pending:
+        current = pending.pop()
+        if isinstance(current, dict):
+            properties = current.get("properties", {})
+            if PROVENANCE_IDENTITY_FIELDS | {"retrievedAt"} <= set(properties):
+                found.append(current)
+            pending.extend(current.values())
+        elif isinstance(current, list):
+            pending.extend(current)
+    return found
 
 
 class SchemaTest(ServerFixture):
@@ -74,6 +90,75 @@ class SchemaTest(ServerFixture):
             "The advertised mapset entry schema must require provenance",
         )
         self.assertFalse(validator.is_valid(page | {"entries": [entry | {"provenance": {}}]}))
+
+    def test_published_live_concept_schemas_require_retrieval_time_except_search(self):
+        """Given callers rely on the published MCP output schemas,
+        When they inspect live concept results and indexed search results,
+        Then only indexed-search concept provenance may omit retrievedAt.
+
+        A regression could make live result timestamps optional by reusing the indexed concept
+        shape. Existing schema checks validate examples but do not require this field for these
+        three live tools; this exercises the real Client.list_tools output-schema interface.
+        """
+        validators = self.validators()
+        for name in (
+            "get_concept",
+            "get_concepts",
+            "get_concept_for_permissible_value",
+        ):
+            with self.subTest(tool=name):
+                provenance = provenance_schemas(validators[name].schema)
+                self.assertTrue(provenance, f"{name} publishes no provenance schema")
+                for record in provenance:
+                    self.assertIn("retrievedAt", record.get("required", []), record)
+
+        search_provenance = provenance_schemas(validators["search_concepts"].schema)
+        self.assertTrue(search_provenance, "search_concepts publishes no provenance schema")
+        self.assertTrue(
+            any("retrievedAt" in record.get("required", []) for record in search_provenance),
+            "search-level provenance must still require its retrieval time",
+        )
+        self.assertTrue(
+            any("retrievedAt" not in record.get("required", []) for record in search_provenance),
+            "indexed search concept provenance must permit an omitted stored retrieval time",
+        )
+
+    def test_search_schema_requires_retrieval_time_for_live_hits_but_not_warned_index_hits(self):
+        """Given callers validate search results against the published MCP schema,
+        When an indexed hit carries a warning but has no stored retrievedAt,
+        Then it is accepted while an otherwise-identical live EVS hit is rejected.
+
+        A regression that makes retrievedAt optional for every search hit would accept the live
+        hit too. The existing schema-shape check only requires retrievedAt in some provenance
+        nodes; it does not exercise this distinction at the Client.list_tools boundary.
+        """
+        validator = self.validators()["search_concepts"]
+        indexed_hit = {
+            "concept": {
+                "code": "C3262",
+                "terminology": "ncit",
+                "name": "Neoplasm",
+                "active": True,
+                "warning": "Stored retrieval time was invalid",
+                "provenance": {
+                    "source": "evs_index",
+                    "servedBy": "index",
+                    "correlationId": "search-call",
+                    "release": {"terminology": "ncit", "identifier": "26.06e"},
+                },
+            }
+        }
+        indexed_response = {"results": [indexed_hit], "totalKnown": 1}
+        validator.validate(indexed_response)
+
+        live_hit = deepcopy(indexed_hit)
+        live_hit["concept"]["provenance"]["source"] = "evs_rest"
+        live_hit["concept"]["provenance"]["servedBy"] = "live"
+        live_response = {"results": [live_hit], "totalKnown": 1}
+        self.assertFalse(
+            validator.is_valid(live_response),
+            "search_concepts must require retrievedAt for a live EVS hit",
+        )
 
     def test_every_field_of_a_concept_answer_is_named_by_its_output_schema(self):
         self.evs.concepts = {

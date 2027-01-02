@@ -15,6 +15,8 @@ from .validation import (
     EdgeType,
     ErrorDetailKey,
     GraphConceptRole,
+    IndexProvenanceSource,
+    IndexServedBy,
     MatchedItemType,
     Polarity,
     ProvenanceSource,
@@ -158,11 +160,11 @@ class GraphProvenance(_ProvenanceFields):
     release: NotRequired[ReleaseReference]
 
 
-class ConceptProvenance(TypedDict):
-    """Concept provenance may omit a bad stored retrieval time without widening other records."""
+class IndexedConceptProvenance(TypedDict):
+    """An indexed concept may omit an unusable stored retrieval time."""
 
-    source: ProvenanceSource
-    servedBy: ServedBy
+    source: IndexProvenanceSource
+    servedBy: IndexServedBy
     retrievedAt: NotRequired[str]
     correlationId: str
     sourceUri: NotRequired[str]
@@ -174,6 +176,9 @@ class ConceptProvenance(TypedDict):
     member: NotRequired[str]
     sha256: NotRequired[str]
     release: ReleaseReference | RegistryReference
+
+
+type ConceptProvenance = Provenance | IndexedConceptProvenance
 
 
 class Mapset(TypedDict):
@@ -388,7 +393,7 @@ class ClassificationSchemesResult(TypedDict):
     provenance: NotRequired[Provenance]
 
 
-class Concept(TypedDict):
+class _ConceptFields(TypedDict):
     code: str
     terminology: str
     name: str
@@ -396,12 +401,19 @@ class Concept(TypedDict):
     status: NotRequired[str]
     statuses: NotRequired[list[str]]
     leaf: NotRequired[bool]
-    provenance: ConceptProvenance
     warning: NotRequired[str]
     synonyms: NotRequired[list[dict[str, Any]]]
     definitions: NotRequired[list[dict[str, Any]]]
     properties: NotRequired[list[dict[str, Any]]]
     semanticType: NotRequired[list[str]]
+
+
+class Concept(_ConceptFields):
+    provenance: Provenance
+
+
+class IndexedConcept(_ConceptFields):
+    provenance: IndexedConceptProvenance
 
 
 class ConceptBatch(TypedDict):
@@ -653,7 +665,7 @@ class RelationshipsResult(TypedDict):
 
 
 class RankedConcept(TypedDict):
-    concept: Concept
+    concept: Concept | IndexedConcept
     score: NotRequired[float]
     matchedOn: NotRequired[str]
 

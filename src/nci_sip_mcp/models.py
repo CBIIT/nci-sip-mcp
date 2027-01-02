@@ -16,7 +16,13 @@ from pathlib import PurePath
 from typing import Any
 
 from .errors import PlatformError, call_correlation_id
-from .results import ConceptProvenance, ReleaseReference, _ProvenanceFields
+from .results import (
+    ConceptProvenance,
+    IndexedConceptProvenance,
+    Provenance,
+    ReleaseReference,
+    _ProvenanceFields,
+)
 from .validation import Polarity, ProvenanceSource, ServedBy
 
 _fixture_upstream: ContextVar[bool] = ContextVar("fixture_upstream", default=False)
@@ -266,12 +272,28 @@ class NcitConcept:
     def provenance(self, source_uri: str | None) -> ConceptProvenance:
         surface, served_by = _ORIGINS[self.source]
         served_by = "fixture" if served_by == "live" and _fixture_upstream.get() else served_by
-        data: ConceptProvenance = {
-            "release": self._release_reference(),
-            "source": surface,
-            "servedBy": served_by,
-            "correlationId": call_correlation_id(),
-        }
+        data: ConceptProvenance
+        if served_by == "index":
+            if surface != "evs_index":
+                raise AssertionError("indexed concept provenance requires the index source")
+            indexed_data: IndexedConceptProvenance = {
+                "release": self._release_reference(),
+                "source": surface,
+                "servedBy": served_by,
+                "correlationId": call_correlation_id(),
+            }
+            data = indexed_data
+        else:
+            if self.retrieved_at is None:
+                raise AssertionError("live concept provenance requires a retrieval time")
+            live_data: Provenance = {
+                "release": self._release_reference(),
+                "source": surface,
+                "servedBy": served_by,
+                "retrievedAt": self.retrieved_at,
+                "correlationId": call_correlation_id(),
+            }
+            data = live_data
         self._set_provenance_fields(data, source_uri, served_by)
         self._set_provenance_origins(data, served_by)
         return data

@@ -644,8 +644,10 @@ snapshots in the same transaction and deletes them after the commit. Distributio
    boundary. `totalKnown` counts all matches after the index retirement filter, in the same
    snapshot as the page and manifest. The MCP layer preserves returned hits when a concept's
    retirement status and `active` flag disagree, with a warning on that concept; it does not scan
-   other matches before returning `totalKnown`. A missing, blank, or invalid stored retrieval time
-   is omitted from that concept's provenance with a warning, never replaced by the current time.
+    other matches before returning `totalKnown`. A stored retrieval time must be an ISO-8601
+    date-time with a time zone. A missing, blank, nontext, date-only, zone-less or otherwise invalid
+    stored time is omitted from an indexed concept's provenance with a warning, never replaced by
+    the current time. Live concept results still require `retrievedAt`.
    With that filter,
    scores are scaled over the
    concepts that pass it. Retired-only selection uses the pinned terminology's
@@ -805,9 +807,10 @@ Each mapping names the exact maps request and the separately read map-set origin
 grounding also retains that GDC origin in its joined provenance. No term-search paging remains.
 Standalone concept lookup and grounding graph uses, GDC mappings, matching items and traversal
 records take `retrievedAt` after their producing response. Separate reads can have different
-timestamps; a reused match keeps its original timestamp. A cached concept with a missing, blank,
-or invalid stored retrieval time omits `retrievedAt` and carries a warning rather than being
-assigned a new time.
+timestamps; a reused match keeps its original timestamp. An index-served concept with a missing,
+blank, nontext, date-only, zone-less or otherwise invalid stored retrieval time omits `retrievedAt`
+and carries a warning rather than being assigned a new time. Live concept tools and all other
+upstream-derived items require `retrievedAt`.
 Standalone lookup cursors exclude
 read times from their content identity. Traversal records carry the response URL and timestamp
 together; nodes retain both from their first arrival.
