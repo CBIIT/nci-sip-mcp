@@ -187,11 +187,15 @@ concept:
       of: A8.1
     stage:
       content: >-
-        The derived lifecycle stage: retired for owl:deprecated=true or Retired_Concept, otherwise
-        obsolete for Obsolete_Concept, deprecated for Deprecated_Concept, and active otherwise.
-        For live records, active=false means retired except when Obsolete_Concept or
-        Deprecated_Concept takes precedence. Missing and unknown statuses map to active unless
-        that live active flag is false. Absent on code-only results
+        The derived lifecycle stage: retired when an archive record has its top-level
+        `owl:deprecated=true` mark, a returned property has `owl:deprecated=true`, or status is
+        Retired_Concept; otherwise Obsolete_Concept means obsolete and Deprecated_Concept means
+        deprecated. For live and REST-built records, a deprecated property is used only when it is
+        in that response; no extra read or warning is made if it is absent. After those markers and
+        statuses, live `active=false` means retired; missing and unknown statuses otherwise map to
+        active. A live or REST-built response can differ from an archive-built response when it
+        does not carry the property. Stage is absent when the source supplies no active value,
+        status, or deprecation marker, and on code-only and retired-code summary results
       values: [retired, obsolete, deprecated, active]
       optional: true
       of: A8.1

@@ -105,7 +105,9 @@ def get_concept(
     definitions, properties and semanticType.
 
     Returns code, terminology, name, active, status and leaf where supplied, derived stage, and
-    provenance. Stage summarizes retirement/deprecation without changing active or status.
+    provenance. Stage uses a returned `owl:deprecated=true` property, status and active without
+    changing those source fields. If the property is absent, no extra read or warning is made;
+    without active, status, or a deprecation marker, stage is absent.
 
     not_found when the code is absent; release_not_available when the release is not served;
     upstream_unavailable when EVS cannot answer.
@@ -303,7 +305,8 @@ def resolve_retired_code(
     whether a concept is active.
 
     not_found for an unknown code; upstream_unavailable when the replacement history cannot be
-    read, never an empty list in its place.
+    read, never an empty list in its place. This replacement summary omits the derived stage; use
+    get_concept for the full concept record.
     """
     code = validate_concept_code(code, terminology)
     selected = select(context, terminology, release)
@@ -520,16 +523,17 @@ def search_concepts(
     Those filters are invalid_request before release/index work; use lexical/typeahead or search
     unfiltered and confirm membership with get_concept_subsets or expand_value_set.
 
-    Results include code, name, active/status/leaf where EVS supplies them, and a derived `stage`;
-    archive-built records with multiple statuses keep them in file order. No sections are returned;
-    read a concept by code for definitions. Semantic/hybrid provenance has no sourceUri or upstream.
-    Pages include totalKnown and nextCursor; pass the cursor back unchanged. Lexical/typeahead keep
-    EVS order without scores. Lexical matchedOn is the EVS highlight: matched text, not a field
-    name; query terms are between `<em>` and `</em>`. Semantic/hybrid matchedOn names the field;
+    Results include code, name, active/status/leaf where EVS supplies them, and a derived `stage`.
+    Archive-built records keep multiple statuses in file order. An archive-level
+    `owl:deprecated=true` mark or a returned property with that value means retired; live/REST uses
+    it only when returned, with no extra read or warning if absent, so stage may differ by source.
+    No sections; get_concept has definitions. Semantic/hybrid provenance omits sourceUri/upstream.
+    Pages carry totalKnown/nextCursor; pass cursors unchanged.
+    Lexical/typeahead keep EVS order without scores. Lexical matchedOn is the EVS highlight.
+    Query terms use `<em>...</em>`; semantic/hybrid matchedOn names the field;
     scores are query-local. Exact preferred names win ties. Lexical/typeahead hits and empty pages
     name the exact URL in sourceUri with query, type, paging, status and filters. Other tool URIs
     are unchanged; cursors bind exact filters and preserve values as supplied.
-
     With retired="only", a returned concept whose status and active flag disagree stays in the
     page with both values unchanged and a warning on that concept. The response-level status echo
     still must match the pinned request. A first-page MCP search stays pinned to its selected

@@ -362,16 +362,32 @@ def stage_fields(raw: Mapping[str, object]) -> dict[str, ConceptStage]:
     """Classify a concept without changing the activity or status supplied by its source."""
 
     values = _status_values(raw)
+    if raw.get("deprecated") is True or _has_deprecated_property(raw):
+        return {"stage": "retired"}
     if not isinstance(raw.get("active"), bool) and not values:
         return {}
-    if raw.get("deprecated") is True:
-        return {"stage": "retired"}
-    for status, stage in _STAGE_STATUS_PRIORITY:
-        if status in values:
-            return {"stage": stage}
+    if stage := _stage_from_status(values):
+        return {"stage": stage}
     if raw.get("active") is False:
         return {"stage": "retired"}
     return {"stage": "active"}
+
+
+def _stage_from_status(values: tuple[str, ...]) -> ConceptStage | None:
+    for status, stage in _STAGE_STATUS_PRIORITY:
+        if status in values:
+            return stage
+    return None
+
+
+def _has_deprecated_property(raw: Mapping[str, object]) -> bool:
+    properties = raw.get("properties")
+    return isinstance(properties, list) and any(
+        isinstance(item, Mapping)
+        and item.get("code") == "owl:deprecated"
+        and item.get("value") == "true"
+        for item in properties
+    )
 
 
 def _status_values(raw: Mapping[str, object]) -> tuple[str, ...]:

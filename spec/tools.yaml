@@ -68,7 +68,7 @@ get_concept:
   not_offered: {include: [descendants]}
   summary: >-
     One concept with the detail selected, its unchanged active/status fields where supplied,
-    and its derived stage when active or status is supplied.
+    and its derived stage from active, status, or a returned `owl:deprecated=true` property.
 get_concepts:
   title: Concept details in bulk
   group: evs
@@ -80,8 +80,8 @@ get_concepts:
   values: {include: [synonyms, definitions, properties, semanticType]}
   summary: >-
     Many concepts in one platform call, with the detail selected, unchanged active/status fields
-    where supplied, and a derived stage when active or status is supplied. A code containing a
-    comma is invalid in a batch; use get_concept for that code.
+    where supplied, and a derived stage from active, status, or a returned `owl:deprecated=true` property.
+    A code containing a comma is invalid in a batch; use get_concept for that code.
 search_concepts:
   title: Terminology search
   group: evs
@@ -123,9 +123,11 @@ search_concepts:
     An MCP first-page retry never changes its selected release; a replacement must still serve it.
     Search cannot leave retired concepts out: the platform offers no such selection, and each
     result's active and status let a caller drop them itself. Each concept includes a derived
-    stage, leaving active and status unchanged. Archive deprecation marks and retired status mean
-    retired, followed by obsolete and deprecated statuses; otherwise stage is active, except that
-    live active=false means retired unless status is obsolete or deprecated. A semantic or hybrid
+    stage, leaving active and status unchanged. An archive's top-level deprecation mark, a returned
+    `owl:deprecated=true` property, or Retired_Concept status means retired; Obsolete and Deprecated
+    statuses follow, then live active=false, otherwise stage is active where there is source evidence.
+    Only archive-built indexes know the archive-level deprecated mark when a live response omits
+    the property; no extra read or warning is added if it is absent. A semantic or hybrid
     result from an index built from a release archive has no status when the file gives two or more
     status values; statuses then lists them all in file order.
     Lexical and typeahead accept one property code/name with one exact propertyValue, and
@@ -239,7 +241,8 @@ resolve_retired_code:
   summary: >-
     Whether a code is retired (active false, as the platform publishes it), its status, and
     what the platform names as replacing it: replacements is an empty list, present, where the
-    platform names none, retired or not.
+    platform names none, retired or not. This replacement summary omits derived stage; use
+    get_concept for the full concept record.
 list_relationships:
   title: Relationship types
   group: evs

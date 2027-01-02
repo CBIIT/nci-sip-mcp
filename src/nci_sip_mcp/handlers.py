@@ -514,8 +514,10 @@ def search(
     concepts that share a term with it.
 
     Each hit's concept shows `active` and `status` when supplied by EVS, plus a derived `stage`
-    when it is a concept record. `stage` does not change those source fields: retirement evidence
-    takes precedence, then obsolete, deprecated, and active for other statuses.
+    when it is a concept record. `stage` does not change those source fields. An archive's top-level
+    `owl:deprecated=true` mark or a returned property with that value means `retired`. A REST-built
+    index uses the property only when returned and recorded, with no extra read. Stage can differ
+    when the archive mark is the only retirement evidence.
     A concept of an index built from a release archive shows `status` for one status value;
     with two or more it has no `status`, and `statuses` lists them all in file order.
     `active` is false exactly when one of them is Retired_Concept.

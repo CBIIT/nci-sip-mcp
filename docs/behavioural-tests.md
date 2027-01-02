@@ -1277,14 +1277,14 @@ This is an inventory, not a passing test report. [Run reports](../acceptance/REA
 
 | Behaviour checked | Cases | Requirements | Evidence |
 |---|---:|---|---|
-| The catalogue keeps source order, mapset versions and optional field omissions. | 1 | [`list_mapsets-1`](specification.md#requirement-list_mapsets-1) | [Test](../acceptance/tests/test_evs.py#L1552) |
-| A mapset code pages the matching entries in EVS order with the mapset's version, distinct from both entry terminology versions. | 1 | [`list_mapset_entries-1`](specification.md#requirement-list_mapset_entries-1) | [Test](../acceptance/tests/test_evs.py#L1566) |
+| The catalogue keeps source order, mapset versions and optional field omissions. | 1 | [`list_mapsets-1`](specification.md#requirement-list_mapsets-1) | [Test](../acceptance/tests/test_evs.py#L1568) |
+| A mapset code pages the matching entries in EVS order with the mapset's version, distinct from both entry terminology versions. | 1 | [`list_mapset_entries-1`](specification.md#requirement-list_mapset_entries-1) | [Test](../acceptance/tests/test_evs.py#L1582) |
 
 <details>
 <summary>Exact executable cases (2)</summary>
 
-- <code>acceptance/tests/test_evs.py::test_mapset_entries_page_with_the_detail_version_and_no_release</code> — [source](../acceptance/tests/test_evs.py#L1566)
-- <code>acceptance/tests/test_evs.py::test_mapsets_keeps_the_whole_catalogue_and_its_own_versions</code> — [source](../acceptance/tests/test_evs.py#L1552)
+- <code>acceptance/tests/test_evs.py::test_mapset_entries_page_with_the_detail_version_and_no_release</code> — [source](../acceptance/tests/test_evs.py#L1582)
+- <code>acceptance/tests/test_evs.py::test_mapsets_keeps_the_whole_catalogue_and_its_own_versions</code> — [source](../acceptance/tests/test_evs.py#L1568)
 
 </details>
 
@@ -1388,46 +1388,46 @@ This is an inventory, not a passing test report. [Run reports](../acceptance/REA
 
 | Behaviour checked | Cases | Requirements | Evidence |
 |---|---:|---|---|
-| A property pair returns the source's exact page or genuine empty result, with the actual search URL. | 4 | [`X-7`](specification.md#requirement-X-7), [`search_concepts-9`](specification.md#requirement-search_concepts-9) | [Test](../acceptance/tests/test_evs.py#L409) |
-| A subset code or the single-star selector preserves the platform's page and provenance. | 2 | [`X-7`](specification.md#requirement-X-7), [`search_concepts-10`](specification.md#requirement-search_concepts-10) | [Test](../acceptance/tests/test_evs.py#L421) |
-| Continued subset pages retain filters and total while naming their own requested page. | 1 | [`X-17`](specification.md#requirement-X-17), [`search_concepts-10`](specification.md#requirement-search_concepts-10) | [Test](../acceptance/tests/test_evs.py#L433) |
-| A matching first page returns a cursor, but a second page that reports another subset returns an upstream error without results. | 1 | [`search_concepts-12`](specification.md#requirement-search_concepts-12) | [Test](../acceptance/tests/test_evs.py#L1597) |
-| An unlisted or differently cased name is refused with the release-specific catalogue guidance. | 3 | [`search_concepts-9`](specification.md#requirement-search_concepts-9) | [Test](../acceptance/tests/test_evs.py#L454) |
-| Failure to read the catalogue remains an upstream error, never a no-match answer. | 1 | [`search_concepts-9`](specification.md#requirement-search_concepts-9) | [Test](../acceptance/tests/test_evs.py#L472) |
-| Indexed filters are refused with both the word-filter and client-composition routes named. | 4 | [`search_concepts-11`](specification.md#requirement-search_concepts-11) | [Test](../acceptance/tests/test_evs.py#L484) |
-| Incomplete pairs, subset alone and lists or partial wildcards are invalid requests. | 6 | [`search_concepts-11`](specification.md#requirement-search_concepts-11) | [Test](../acceptance/tests/test_evs.py#L505) |
-| A subset selector on another terminology is refused as NCIt-only. | 1 | [`search_concepts-10`](specification.md#requirement-search_concepts-10) | [Test](../acceptance/tests/test_evs.py#L526) |
-| Removing, changing or adding a selector cannot continue the previous search. | 3 | [`X-17`](specification.md#requirement-X-17), [`search_concepts-10`](specification.md#requirement-search_concepts-10) | [Test](../acceptance/tests/test_evs.py#L537) |
+| A property pair returns the source's exact page or genuine empty result, with the actual search URL. | 4 | [`X-7`](specification.md#requirement-X-7), [`search_concepts-9`](specification.md#requirement-search_concepts-9) | [Test](../acceptance/tests/test_evs.py#L425) |
+| A subset code or the single-star selector preserves the platform's page and provenance. | 2 | [`X-7`](specification.md#requirement-X-7), [`search_concepts-10`](specification.md#requirement-search_concepts-10) | [Test](../acceptance/tests/test_evs.py#L437) |
+| Continued subset pages retain filters and total while naming their own requested page. | 1 | [`X-17`](specification.md#requirement-X-17), [`search_concepts-10`](specification.md#requirement-search_concepts-10) | [Test](../acceptance/tests/test_evs.py#L449) |
+| A matching first page returns a cursor, but a second page that reports another subset returns an upstream error without results. | 1 | [`search_concepts-12`](specification.md#requirement-search_concepts-12) | [Test](../acceptance/tests/test_evs.py#L1613) |
+| An unlisted or differently cased name is refused with the release-specific catalogue guidance. | 3 | [`search_concepts-9`](specification.md#requirement-search_concepts-9) | [Test](../acceptance/tests/test_evs.py#L470) |
+| Failure to read the catalogue remains an upstream error, never a no-match answer. | 1 | [`search_concepts-9`](specification.md#requirement-search_concepts-9) | [Test](../acceptance/tests/test_evs.py#L488) |
+| Indexed filters are refused with both the word-filter and client-composition routes named. | 4 | [`search_concepts-11`](specification.md#requirement-search_concepts-11) | [Test](../acceptance/tests/test_evs.py#L500) |
+| Incomplete pairs, subset alone and lists or partial wildcards are invalid requests. | 6 | [`search_concepts-11`](specification.md#requirement-search_concepts-11) | [Test](../acceptance/tests/test_evs.py#L521) |
+| A subset selector on another terminology is refused as NCIt-only. | 1 | [`search_concepts-10`](specification.md#requirement-search_concepts-10) | [Test](../acceptance/tests/test_evs.py#L542) |
+| Removing, changing or adding a selector cannot continue the previous search. | 3 | [`X-17`](specification.md#requirement-X-17), [`search_concepts-10`](specification.md#requirement-search_concepts-10) | [Test](../acceptance/tests/test_evs.py#L553) |
 
 <details>
 <summary>Exact executable cases (26)</summary>
 
-- <code>acceptance/tests/test_evs.py::test_a_search_continuation_refuses_a_different_reported_subset</code> — [source](../acceptance/tests/test_evs.py#L1597)
-- <code>acceptance/tests/test_evs.py::test_filtered_search_cursor_rejects_removed_changed_or_added_selectors[change0]</code> — [source](../acceptance/tests/test_evs.py#L537)
-- <code>acceptance/tests/test_evs.py::test_filtered_search_cursor_rejects_removed_changed_or_added_selectors[change1]</code> — [source](../acceptance/tests/test_evs.py#L537)
-- <code>acceptance/tests/test_evs.py::test_filtered_search_cursor_rejects_removed_changed_or_added_selectors[change2]</code> — [source](../acceptance/tests/test_evs.py#L537)
-- <code>acceptance/tests/test_evs.py::test_incomplete_or_multiple_search_selectors_are_invalid[arguments0]</code> — [source](../acceptance/tests/test_evs.py#L505)
-- <code>acceptance/tests/test_evs.py::test_incomplete_or_multiple_search_selectors_are_invalid[arguments1]</code> — [source](../acceptance/tests/test_evs.py#L505)
-- <code>acceptance/tests/test_evs.py::test_incomplete_or_multiple_search_selectors_are_invalid[arguments2]</code> — [source](../acceptance/tests/test_evs.py#L505)
-- <code>acceptance/tests/test_evs.py::test_incomplete_or_multiple_search_selectors_are_invalid[arguments3]</code> — [source](../acceptance/tests/test_evs.py#L505)
-- <code>acceptance/tests/test_evs.py::test_incomplete_or_multiple_search_selectors_are_invalid[arguments4]</code> — [source](../acceptance/tests/test_evs.py#L505)
-- <code>acceptance/tests/test_evs.py::test_incomplete_or_multiple_search_selectors_are_invalid[arguments5]</code> — [source](../acceptance/tests/test_evs.py#L505)
-- <code>acceptance/tests/test_evs.py::test_indexed_filters_are_invalid_with_both_word_and_meaning_next_steps[selectors0-hybrid]</code> — [source](../acceptance/tests/test_evs.py#L484)
-- <code>acceptance/tests/test_evs.py::test_indexed_filters_are_invalid_with_both_word_and_meaning_next_steps[selectors0-semantic]</code> — [source](../acceptance/tests/test_evs.py#L484)
-- <code>acceptance/tests/test_evs.py::test_indexed_filters_are_invalid_with_both_word_and_meaning_next_steps[selectors1-hybrid]</code> — [source](../acceptance/tests/test_evs.py#L484)
-- <code>acceptance/tests/test_evs.py::test_indexed_filters_are_invalid_with_both_word_and_meaning_next_steps[selectors1-semantic]</code> — [source](../acceptance/tests/test_evs.py#L484)
-- <code>acceptance/tests/test_evs.py::test_property_catalog_failure_is_not_empty_search_success</code> — [source](../acceptance/tests/test_evs.py#L472)
-- <code>acceptance/tests/test_evs.py::test_property_filters_return_the_platform_page[search-property-no-match.json-lexical]</code> — [source](../acceptance/tests/test_evs.py#L409)
-- <code>acceptance/tests/test_evs.py::test_property_filters_return_the_platform_page[search-property-subset-empty.json-lexical]</code> — [source](../acceptance/tests/test_evs.py#L409)
-- <code>acceptance/tests/test_evs.py::test_property_filters_return_the_platform_page[search-property-typeahead.json-typeahead]</code> — [source](../acceptance/tests/test_evs.py#L409)
-- <code>acceptance/tests/test_evs.py::test_property_filters_return_the_platform_page[search-property-value.json-lexical]</code> — [source](../acceptance/tests/test_evs.py#L409)
-- <code>acceptance/tests/test_evs.py::test_subset_code_and_star_preserve_the_platform_page[search-subset-any.json-lexical]</code> — [source](../acceptance/tests/test_evs.py#L421)
-- <code>acceptance/tests/test_evs.py::test_subset_code_and_star_preserve_the_platform_page[search-subset-typeahead.json-typeahead]</code> — [source](../acceptance/tests/test_evs.py#L421)
-- <code>acceptance/tests/test_evs.py::test_subset_on_another_terminology_is_invalid_before_search</code> — [source](../acceptance/tests/test_evs.py#L526)
-- <code>acceptance/tests/test_evs.py::test_subset_search_continuation_preserves_filters_totals_and_each_page_uri</code> — [source](../acceptance/tests/test_evs.py#L433)
-- <code>acceptance/tests/test_evs.py::test_unlisted_property_is_invalid_with_release_and_case_sensitive_guidance[UNII]</code> — [source](../acceptance/tests/test_evs.py#L454)
-- <code>acceptance/tests/test_evs.py::test_unlisted_property_is_invalid_with_release_and_case_sensitive_guidance[fda_unii_code]</code> — [source](../acceptance/tests/test_evs.py#L454)
-- <code>acceptance/tests/test_evs.py::test_unlisted_property_is_invalid_with_release_and_case_sensitive_guidance[p319]</code> — [source](../acceptance/tests/test_evs.py#L454)
+- <code>acceptance/tests/test_evs.py::test_a_search_continuation_refuses_a_different_reported_subset</code> — [source](../acceptance/tests/test_evs.py#L1613)
+- <code>acceptance/tests/test_evs.py::test_filtered_search_cursor_rejects_removed_changed_or_added_selectors[change0]</code> — [source](../acceptance/tests/test_evs.py#L553)
+- <code>acceptance/tests/test_evs.py::test_filtered_search_cursor_rejects_removed_changed_or_added_selectors[change1]</code> — [source](../acceptance/tests/test_evs.py#L553)
+- <code>acceptance/tests/test_evs.py::test_filtered_search_cursor_rejects_removed_changed_or_added_selectors[change2]</code> — [source](../acceptance/tests/test_evs.py#L553)
+- <code>acceptance/tests/test_evs.py::test_incomplete_or_multiple_search_selectors_are_invalid[arguments0]</code> — [source](../acceptance/tests/test_evs.py#L521)
+- <code>acceptance/tests/test_evs.py::test_incomplete_or_multiple_search_selectors_are_invalid[arguments1]</code> — [source](../acceptance/tests/test_evs.py#L521)
+- <code>acceptance/tests/test_evs.py::test_incomplete_or_multiple_search_selectors_are_invalid[arguments2]</code> — [source](../acceptance/tests/test_evs.py#L521)
+- <code>acceptance/tests/test_evs.py::test_incomplete_or_multiple_search_selectors_are_invalid[arguments3]</code> — [source](../acceptance/tests/test_evs.py#L521)
+- <code>acceptance/tests/test_evs.py::test_incomplete_or_multiple_search_selectors_are_invalid[arguments4]</code> — [source](../acceptance/tests/test_evs.py#L521)
+- <code>acceptance/tests/test_evs.py::test_incomplete_or_multiple_search_selectors_are_invalid[arguments5]</code> — [source](../acceptance/tests/test_evs.py#L521)
+- <code>acceptance/tests/test_evs.py::test_indexed_filters_are_invalid_with_both_word_and_meaning_next_steps[selectors0-hybrid]</code> — [source](../acceptance/tests/test_evs.py#L500)
+- <code>acceptance/tests/test_evs.py::test_indexed_filters_are_invalid_with_both_word_and_meaning_next_steps[selectors0-semantic]</code> — [source](../acceptance/tests/test_evs.py#L500)
+- <code>acceptance/tests/test_evs.py::test_indexed_filters_are_invalid_with_both_word_and_meaning_next_steps[selectors1-hybrid]</code> — [source](../acceptance/tests/test_evs.py#L500)
+- <code>acceptance/tests/test_evs.py::test_indexed_filters_are_invalid_with_both_word_and_meaning_next_steps[selectors1-semantic]</code> — [source](../acceptance/tests/test_evs.py#L500)
+- <code>acceptance/tests/test_evs.py::test_property_catalog_failure_is_not_empty_search_success</code> — [source](../acceptance/tests/test_evs.py#L488)
+- <code>acceptance/tests/test_evs.py::test_property_filters_return_the_platform_page[search-property-no-match.json-lexical]</code> — [source](../acceptance/tests/test_evs.py#L425)
+- <code>acceptance/tests/test_evs.py::test_property_filters_return_the_platform_page[search-property-subset-empty.json-lexical]</code> — [source](../acceptance/tests/test_evs.py#L425)
+- <code>acceptance/tests/test_evs.py::test_property_filters_return_the_platform_page[search-property-typeahead.json-typeahead]</code> — [source](../acceptance/tests/test_evs.py#L425)
+- <code>acceptance/tests/test_evs.py::test_property_filters_return_the_platform_page[search-property-value.json-lexical]</code> — [source](../acceptance/tests/test_evs.py#L425)
+- <code>acceptance/tests/test_evs.py::test_subset_code_and_star_preserve_the_platform_page[search-subset-any.json-lexical]</code> — [source](../acceptance/tests/test_evs.py#L437)
+- <code>acceptance/tests/test_evs.py::test_subset_code_and_star_preserve_the_platform_page[search-subset-typeahead.json-typeahead]</code> — [source](../acceptance/tests/test_evs.py#L437)
+- <code>acceptance/tests/test_evs.py::test_subset_on_another_terminology_is_invalid_before_search</code> — [source](../acceptance/tests/test_evs.py#L542)
+- <code>acceptance/tests/test_evs.py::test_subset_search_continuation_preserves_filters_totals_and_each_page_uri</code> — [source](../acceptance/tests/test_evs.py#L449)
+- <code>acceptance/tests/test_evs.py::test_unlisted_property_is_invalid_with_release_and_case_sensitive_guidance[UNII]</code> — [source](../acceptance/tests/test_evs.py#L470)
+- <code>acceptance/tests/test_evs.py::test_unlisted_property_is_invalid_with_release_and_case_sensitive_guidance[fda_unii_code]</code> — [source](../acceptance/tests/test_evs.py#L470)
+- <code>acceptance/tests/test_evs.py::test_unlisted_property_is_invalid_with_release_and_case_sensitive_guidance[p319]</code> — [source](../acceptance/tests/test_evs.py#L470)
 
 </details>
 
@@ -1445,27 +1445,27 @@ This is an inventory, not a passing test report. [Run reports](../acceptance/REA
 
 | Behaviour checked | Cases | Requirements | Evidence |
 |---|---:|---|---|
-| Both index modes return descending scores and index provenance, with the exactly named concept on the first page and a total reflecting the index set. | 2 | [`search_concepts-3`](specification.md#requirement-search_concepts-3) | [Test](../acceptance/tests/test_evs.py#L756) |
-| The continuation token selects the next ranked items. | 2 | [`X-17`](specification.md#requirement-X-17), [`search_concepts-3`](specification.md#requirement-search_concepts-3) | [Test](../acceptance/tests/test_evs.py#L787) |
-| An index mode unsupported for the selected terminology is an invalid request. | 4 | [`search_concepts-4`](specification.md#requirement-search_concepts-4) | [Test](../acceptance/tests/test_evs.py#L805) |
-| A release different from the active index produces a release-mismatch error. | 2 | [`search_concepts-5`](specification.md#requirement-search_concepts-5) | [Test](../acceptance/tests/test_evs.py#L826) |
-| A missing index produces a capability-unavailable error rather than empty search results. | 2 | [`search_concepts-8`](specification.md#requirement-search_concepts-8) | [Test](../acceptance/tests/test_evs.py#L875) |
+| Both index modes return descending scores and index provenance, with the exactly named concept on the first page and a total reflecting the index set. | 2 | [`search_concepts-3`](specification.md#requirement-search_concepts-3) | [Test](../acceptance/tests/test_evs.py#L772) |
+| The continuation token selects the next ranked items. | 2 | [`X-17`](specification.md#requirement-X-17), [`search_concepts-3`](specification.md#requirement-search_concepts-3) | [Test](../acceptance/tests/test_evs.py#L803) |
+| An index mode unsupported for the selected terminology is an invalid request. | 4 | [`search_concepts-4`](specification.md#requirement-search_concepts-4) | [Test](../acceptance/tests/test_evs.py#L821) |
+| A release different from the active index produces a release-mismatch error. | 2 | [`search_concepts-5`](specification.md#requirement-search_concepts-5) | [Test](../acceptance/tests/test_evs.py#L842) |
+| A missing index produces a capability-unavailable error rather than empty search results. | 2 | [`search_concepts-8`](specification.md#requirement-search_concepts-8) | [Test](../acceptance/tests/test_evs.py#L891) |
 
 <details>
 <summary>Exact executable cases (12)</summary>
 
-- <code>acceptance/tests/test_evs.py::test_an_index_mode_for_a_terminology_without_an_index_is_invalid[as-prepared-hybrid]</code> — [source](../acceptance/tests/test_evs.py#L805)
-- <code>acceptance/tests/test_evs.py::test_an_index_mode_for_a_terminology_without_an_index_is_invalid[as-prepared-semantic]</code> — [source](../acceptance/tests/test_evs.py#L805)
-- <code>acceptance/tests/test_evs.py::test_an_index_mode_for_a_terminology_without_an_index_is_invalid[none-hybrid]</code> — [source](../acceptance/tests/test_evs.py#L805)
-- <code>acceptance/tests/test_evs.py::test_an_index_mode_for_a_terminology_without_an_index_is_invalid[none-semantic]</code> — [source](../acceptance/tests/test_evs.py#L805)
-- <code>acceptance/tests/test_evs.py::test_an_index_mode_without_an_index_is_unavailable[hybrid]</code> — [source](../acceptance/tests/test_evs.py#L875)
-- <code>acceptance/tests/test_evs.py::test_an_index_mode_without_an_index_is_unavailable[semantic]</code> — [source](../acceptance/tests/test_evs.py#L875)
-- <code>acceptance/tests/test_evs.py::test_an_index_search_for_another_release_fails_closed[hybrid]</code> — [source](../acceptance/tests/test_evs.py#L826)
-- <code>acceptance/tests/test_evs.py::test_an_index_search_for_another_release_fails_closed[semantic]</code> — [source](../acceptance/tests/test_evs.py#L826)
-- <code>acceptance/tests/test_evs.py::test_an_index_search_s_cursor_continues_with_its_next_ranked_items[hybrid]</code> — [source](../acceptance/tests/test_evs.py#L787)
-- <code>acceptance/tests/test_evs.py::test_an_index_search_s_cursor_continues_with_its_next_ranked_items[semantic]</code> — [source](../acceptance/tests/test_evs.py#L787)
-- <code>acceptance/tests/test_evs.py::test_index_search_returns_scored_indexed_concepts_and_the_named_one_first_page[hybrid]</code> — [source](../acceptance/tests/test_evs.py#L756)
-- <code>acceptance/tests/test_evs.py::test_index_search_returns_scored_indexed_concepts_and_the_named_one_first_page[semantic]</code> — [source](../acceptance/tests/test_evs.py#L756)
+- <code>acceptance/tests/test_evs.py::test_an_index_mode_for_a_terminology_without_an_index_is_invalid[as-prepared-hybrid]</code> — [source](../acceptance/tests/test_evs.py#L821)
+- <code>acceptance/tests/test_evs.py::test_an_index_mode_for_a_terminology_without_an_index_is_invalid[as-prepared-semantic]</code> — [source](../acceptance/tests/test_evs.py#L821)
+- <code>acceptance/tests/test_evs.py::test_an_index_mode_for_a_terminology_without_an_index_is_invalid[none-hybrid]</code> — [source](../acceptance/tests/test_evs.py#L821)
+- <code>acceptance/tests/test_evs.py::test_an_index_mode_for_a_terminology_without_an_index_is_invalid[none-semantic]</code> — [source](../acceptance/tests/test_evs.py#L821)
+- <code>acceptance/tests/test_evs.py::test_an_index_mode_without_an_index_is_unavailable[hybrid]</code> — [source](../acceptance/tests/test_evs.py#L891)
+- <code>acceptance/tests/test_evs.py::test_an_index_mode_without_an_index_is_unavailable[semantic]</code> — [source](../acceptance/tests/test_evs.py#L891)
+- <code>acceptance/tests/test_evs.py::test_an_index_search_for_another_release_fails_closed[hybrid]</code> — [source](../acceptance/tests/test_evs.py#L842)
+- <code>acceptance/tests/test_evs.py::test_an_index_search_for_another_release_fails_closed[semantic]</code> — [source](../acceptance/tests/test_evs.py#L842)
+- <code>acceptance/tests/test_evs.py::test_an_index_search_s_cursor_continues_with_its_next_ranked_items[hybrid]</code> — [source](../acceptance/tests/test_evs.py#L803)
+- <code>acceptance/tests/test_evs.py::test_an_index_search_s_cursor_continues_with_its_next_ranked_items[semantic]</code> — [source](../acceptance/tests/test_evs.py#L803)
+- <code>acceptance/tests/test_evs.py::test_index_search_returns_scored_indexed_concepts_and_the_named_one_first_page[hybrid]</code> — [source](../acceptance/tests/test_evs.py#L772)
+- <code>acceptance/tests/test_evs.py::test_index_search_returns_scored_indexed_concepts_and_the_named_one_first_page[semantic]</code> — [source](../acceptance/tests/test_evs.py#L772)
 
 </details>
 
@@ -1483,35 +1483,35 @@ This is an inventory, not a passing test report. [Run reports](../acceptance/REA
 
 | Behaviour checked | Cases | Requirements | Evidence |
 |---|---:|---|---|
-| Ordinary lexical search retains retired entries, including when the default is stated explicitly. | 2 | [`search_concepts-6`](specification.md#requirement-search_concepts-6) | [Test](../acceptance/tests/test_evs.py#L608) |
-| Retired-only lexical search excludes entries not marked retired by the source. | 1 | [`search_concepts-6`](specification.md#requirement-search_concepts-6) | [Test](../acceptance/tests/test_evs.py#L621) |
-| Typeahead supports the same retired-only selection. | 1 | [`search_concepts-6`](specification.md#requirement-search_concepts-6) | [Test](../acceptance/tests/test_evs.py#L642) |
-| Unsupported retirement values, including an exclusion mode, are refused. | 3 | [`search_concepts-6`](specification.md#requirement-search_concepts-6) | [Test](../acceptance/tests/test_evs.py#L654) |
-| A retired status inconsistent with the terminology's concept-status list is rejected. | 1 | [`search_concepts-7`](specification.md#requirement-search_concepts-7) | [Test](../acceptance/tests/test_evs.py#L665) |
-| Retired-only search is refused where the terminology supplies no retired status. | 1 | [`search_concepts-7`](specification.md#requirement-search_concepts-7) | [Test](../acceptance/tests/test_evs.py#L683) |
-| Indexed search retains retired entries by default and can select them alone. | 2 | [`search_concepts-6`](specification.md#requirement-search_concepts-6) | [Test](../acceptance/tests/test_evs.py#L844) |
-| Semantic and hybrid modes reject unsupported retirement values too. | 6 | [`search_concepts-6`](specification.md#requirement-search_concepts-6) | [Test](../acceptance/tests/test_evs.py#L864) |
+| Ordinary lexical search retains retired entries, including when the default is stated explicitly. | 2 | [`search_concepts-6`](specification.md#requirement-search_concepts-6) | [Test](../acceptance/tests/test_evs.py#L624) |
+| Retired-only lexical search excludes entries not marked retired by the source. | 1 | [`search_concepts-6`](specification.md#requirement-search_concepts-6) | [Test](../acceptance/tests/test_evs.py#L637) |
+| Typeahead supports the same retired-only selection. | 1 | [`search_concepts-6`](specification.md#requirement-search_concepts-6) | [Test](../acceptance/tests/test_evs.py#L658) |
+| Unsupported retirement values, including an exclusion mode, are refused. | 3 | [`search_concepts-6`](specification.md#requirement-search_concepts-6) | [Test](../acceptance/tests/test_evs.py#L670) |
+| A retired status inconsistent with the terminology's concept-status list is rejected. | 1 | [`search_concepts-7`](specification.md#requirement-search_concepts-7) | [Test](../acceptance/tests/test_evs.py#L681) |
+| Retired-only search is refused where the terminology supplies no retired status. | 1 | [`search_concepts-7`](specification.md#requirement-search_concepts-7) | [Test](../acceptance/tests/test_evs.py#L699) |
+| Indexed search retains retired entries by default and can select them alone. | 2 | [`search_concepts-6`](specification.md#requirement-search_concepts-6) | [Test](../acceptance/tests/test_evs.py#L860) |
+| Semantic and hybrid modes reject unsupported retirement values too. | 6 | [`search_concepts-6`](specification.md#requirement-search_concepts-6) | [Test](../acceptance/tests/test_evs.py#L880) |
 
 <details>
 <summary>Exact executable cases (17)</summary>
 
-- <code>acceptance/tests/test_evs.py::test_a_retired_value_outside_the_two_is_invalid[ONLY]</code> — [source](../acceptance/tests/test_evs.py#L654)
-- <code>acceptance/tests/test_evs.py::test_a_retired_value_outside_the_two_is_invalid[]</code> — [source](../acceptance/tests/test_evs.py#L654)
-- <code>acceptance/tests/test_evs.py::test_a_retired_value_outside_the_two_is_invalid[exclude]</code> — [source](../acceptance/tests/test_evs.py#L654)
-- <code>acceptance/tests/test_evs.py::test_a_retired_value_outside_the_two_is_invalid_in_index_modes[-hybrid]</code> — [source](../acceptance/tests/test_evs.py#L864)
-- <code>acceptance/tests/test_evs.py::test_a_retired_value_outside_the_two_is_invalid_in_index_modes[-semantic]</code> — [source](../acceptance/tests/test_evs.py#L864)
-- <code>acceptance/tests/test_evs.py::test_a_retired_value_outside_the_two_is_invalid_in_index_modes[ONLY-hybrid]</code> — [source](../acceptance/tests/test_evs.py#L864)
-- <code>acceptance/tests/test_evs.py::test_a_retired_value_outside_the_two_is_invalid_in_index_modes[ONLY-semantic]</code> — [source](../acceptance/tests/test_evs.py#L864)
-- <code>acceptance/tests/test_evs.py::test_a_retired_value_outside_the_two_is_invalid_in_index_modes[exclude-hybrid]</code> — [source](../acceptance/tests/test_evs.py#L864)
-- <code>acceptance/tests/test_evs.py::test_a_retired_value_outside_the_two_is_invalid_in_index_modes[exclude-semantic]</code> — [source](../acceptance/tests/test_evs.py#L864)
-- <code>acceptance/tests/test_evs.py::test_index_search_returns_retired_concepts_with_the_others_or_alone[hybrid]</code> — [source](../acceptance/tests/test_evs.py#L844)
-- <code>acceptance/tests/test_evs.py::test_index_search_returns_retired_concepts_with_the_others_or_alone[semantic]</code> — [source](../acceptance/tests/test_evs.py#L844)
-- <code>acceptance/tests/test_evs.py::test_retired_concepts_are_returned_with_the_others_by_default[default]</code> — [source](../acceptance/tests/test_evs.py#L608)
-- <code>acceptance/tests/test_evs.py::test_retired_concepts_are_returned_with_the_others_by_default[include]</code> — [source](../acceptance/tests/test_evs.py#L608)
-- <code>acceptance/tests/test_evs.py::test_retired_only_returns_the_retired_concepts_alone</code> — [source](../acceptance/tests/test_evs.py#L621)
-- <code>acceptance/tests/test_evs.py::test_retired_only_where_the_listing_names_no_retired_status_is_invalid</code> — [source](../acceptance/tests/test_evs.py#L683)
-- <code>acceptance/tests/test_evs.py::test_retired_only_where_the_status_is_none_the_search_selects_is_invalid</code> — [source](../acceptance/tests/test_evs.py#L665)
-- <code>acceptance/tests/test_evs.py::test_typeahead_takes_retired_only_as_lexical_search_does</code> — [source](../acceptance/tests/test_evs.py#L642)
+- <code>acceptance/tests/test_evs.py::test_a_retired_value_outside_the_two_is_invalid[ONLY]</code> — [source](../acceptance/tests/test_evs.py#L670)
+- <code>acceptance/tests/test_evs.py::test_a_retired_value_outside_the_two_is_invalid[]</code> — [source](../acceptance/tests/test_evs.py#L670)
+- <code>acceptance/tests/test_evs.py::test_a_retired_value_outside_the_two_is_invalid[exclude]</code> — [source](../acceptance/tests/test_evs.py#L670)
+- <code>acceptance/tests/test_evs.py::test_a_retired_value_outside_the_two_is_invalid_in_index_modes[-hybrid]</code> — [source](../acceptance/tests/test_evs.py#L880)
+- <code>acceptance/tests/test_evs.py::test_a_retired_value_outside_the_two_is_invalid_in_index_modes[-semantic]</code> — [source](../acceptance/tests/test_evs.py#L880)
+- <code>acceptance/tests/test_evs.py::test_a_retired_value_outside_the_two_is_invalid_in_index_modes[ONLY-hybrid]</code> — [source](../acceptance/tests/test_evs.py#L880)
+- <code>acceptance/tests/test_evs.py::test_a_retired_value_outside_the_two_is_invalid_in_index_modes[ONLY-semantic]</code> — [source](../acceptance/tests/test_evs.py#L880)
+- <code>acceptance/tests/test_evs.py::test_a_retired_value_outside_the_two_is_invalid_in_index_modes[exclude-hybrid]</code> — [source](../acceptance/tests/test_evs.py#L880)
+- <code>acceptance/tests/test_evs.py::test_a_retired_value_outside_the_two_is_invalid_in_index_modes[exclude-semantic]</code> — [source](../acceptance/tests/test_evs.py#L880)
+- <code>acceptance/tests/test_evs.py::test_index_search_returns_retired_concepts_with_the_others_or_alone[hybrid]</code> — [source](../acceptance/tests/test_evs.py#L860)
+- <code>acceptance/tests/test_evs.py::test_index_search_returns_retired_concepts_with_the_others_or_alone[semantic]</code> — [source](../acceptance/tests/test_evs.py#L860)
+- <code>acceptance/tests/test_evs.py::test_retired_concepts_are_returned_with_the_others_by_default[default]</code> — [source](../acceptance/tests/test_evs.py#L624)
+- <code>acceptance/tests/test_evs.py::test_retired_concepts_are_returned_with_the_others_by_default[include]</code> — [source](../acceptance/tests/test_evs.py#L624)
+- <code>acceptance/tests/test_evs.py::test_retired_only_returns_the_retired_concepts_alone</code> — [source](../acceptance/tests/test_evs.py#L637)
+- <code>acceptance/tests/test_evs.py::test_retired_only_where_the_listing_names_no_retired_status_is_invalid</code> — [source](../acceptance/tests/test_evs.py#L699)
+- <code>acceptance/tests/test_evs.py::test_retired_only_where_the_status_is_none_the_search_selects_is_invalid</code> — [source](../acceptance/tests/test_evs.py#L681)
+- <code>acceptance/tests/test_evs.py::test_typeahead_takes_retired_only_as_lexical_search_does</code> — [source](../acceptance/tests/test_evs.py#L658)
 
 </details>
 
@@ -1529,16 +1529,16 @@ This is an inventory, not a passing test report. [Run reports](../acceptance/REA
 
 | Behaviour checked | Cases | Requirements | Evidence |
 |---|---:|---|---|
-| Excessive depth is capped; deeper nodes are absent and continuation beyond the cap is reported as depth truncation. | 1 | [`get_concept_hierarchy-1`](specification.md#requirement-get_concept_hierarchy-1) | [Test](../acceptance/tests/test_evs.py#L1032) |
-| Paths preserve recorded source order in fixture mode; live paths start at the requested concept and agree with the returned nodes and release. | 1 | [`get_concept_hierarchy-2`](specification.md#requirement-get_concept_hierarchy-2) | [Test](../acceptance/tests/test_evs.py#L1050) |
-| Hierarchy continuation pages reconstruct the source listing without duplicate concepts. | 1 | [`get_concept_hierarchy-3`](specification.md#requirement-get_concept_hierarchy-3) | [Test](../acceptance/tests/test_evs.py#L1069) |
+| Excessive depth is capped; deeper nodes are absent and continuation beyond the cap is reported as depth truncation. | 1 | [`get_concept_hierarchy-1`](specification.md#requirement-get_concept_hierarchy-1) | [Test](../acceptance/tests/test_evs.py#L1048) |
+| Paths preserve recorded source order in fixture mode; live paths start at the requested concept and agree with the returned nodes and release. | 1 | [`get_concept_hierarchy-2`](specification.md#requirement-get_concept_hierarchy-2) | [Test](../acceptance/tests/test_evs.py#L1066) |
+| Hierarchy continuation pages reconstruct the source listing without duplicate concepts. | 1 | [`get_concept_hierarchy-3`](specification.md#requirement-get_concept_hierarchy-3) | [Test](../acceptance/tests/test_evs.py#L1085) |
 
 <details>
 <summary>Exact executable cases (3)</summary>
 
-- <code>acceptance/tests/test_evs.py::test_a_depth_above_the_maximum_is_applied_as_the_maximum_and_reported</code> — [source](../acceptance/tests/test_evs.py#L1032)
-- <code>acceptance/tests/test_evs.py::test_limit_is_a_page_the_cursor_continues_to_the_end</code> — [source](../acceptance/tests/test_evs.py#L1069)
-- <code>acceptance/tests/test_evs.py::test_paths_to_root_are_the_platform_s_paths_in_its_order</code> — [source](../acceptance/tests/test_evs.py#L1050)
+- <code>acceptance/tests/test_evs.py::test_a_depth_above_the_maximum_is_applied_as_the_maximum_and_reported</code> — [source](../acceptance/tests/test_evs.py#L1048)
+- <code>acceptance/tests/test_evs.py::test_limit_is_a_page_the_cursor_continues_to_the_end</code> — [source](../acceptance/tests/test_evs.py#L1085)
+- <code>acceptance/tests/test_evs.py::test_paths_to_root_are_the_platform_s_paths_in_its_order</code> — [source](../acceptance/tests/test_evs.py#L1066)
 
 </details>
 
@@ -1556,20 +1556,20 @@ This is an inventory, not a passing test report. [Run reports](../acceptance/REA
 
 | Behaviour checked | Cases | Requirements | Evidence |
 |---|---:|---|---|
-| Count and offset select the correct ordered page even when the source ignores them. | 3 | [`expand_value_set-1`](specification.md#requirement-expand_value_set-1) | [Test](../acceptance/tests/test_evs.py#L916) |
-| A different release on a member outside the page refuses the entire expansion even when the ValueSet itself matches. | 1 | [`X-3`](specification.md#requirement-X-3) | [Test](../acceptance/tests/test_evs.py#L935) |
-| Active-only removes inactive members and adjusts the total; default and false selections retain them with their status. | 3 | [`expand_value_set-2`](specification.md#requirement-expand_value_set-2) | [Test](../acceptance/tests/test_evs.py#L952) |
+| Count and offset select the correct ordered page even when the source ignores them. | 3 | [`expand_value_set-1`](specification.md#requirement-expand_value_set-1) | [Test](../acceptance/tests/test_evs.py#L932) |
+| A different release on a member outside the page refuses the entire expansion even when the ValueSet itself matches. | 1 | [`X-3`](specification.md#requirement-X-3) | [Test](../acceptance/tests/test_evs.py#L951) |
+| Active-only removes inactive members and adjusts the total; default and false selections retain them with their status. | 3 | [`expand_value_set-2`](specification.md#requirement-expand_value_set-2) | [Test](../acceptance/tests/test_evs.py#L968) |
 
 <details>
 <summary>Exact executable cases (7)</summary>
 
-- <code>acceptance/tests/test_evs.py::test_a_conflicting_member_outside_the_page_refuses_the_whole_expansion</code> — [source](../acceptance/tests/test_evs.py#L935)
-- <code>acceptance/tests/test_evs.py::test_active_only_leaves_out_the_members_marked_inactive[default]</code> — [source](../acceptance/tests/test_evs.py#L952)
-- <code>acceptance/tests/test_evs.py::test_active_only_leaves_out_the_members_marked_inactive[false]</code> — [source](../acceptance/tests/test_evs.py#L952)
-- <code>acceptance/tests/test_evs.py::test_active_only_leaves_out_the_members_marked_inactive[true]</code> — [source](../acceptance/tests/test_evs.py#L952)
-- <code>acceptance/tests/test_evs.py::test_count_and_offset_select_the_members_and_total_counts_them_all[first]</code> — [source](../acceptance/tests/test_evs.py#L916)
-- <code>acceptance/tests/test_evs.py::test_count_and_offset_select_the_members_and_total_counts_them_all[last]</code> — [source](../acceptance/tests/test_evs.py#L916)
-- <code>acceptance/tests/test_evs.py::test_count_and_offset_select_the_members_and_total_counts_them_all[middle]</code> — [source](../acceptance/tests/test_evs.py#L916)
+- <code>acceptance/tests/test_evs.py::test_a_conflicting_member_outside_the_page_refuses_the_whole_expansion</code> — [source](../acceptance/tests/test_evs.py#L951)
+- <code>acceptance/tests/test_evs.py::test_active_only_leaves_out_the_members_marked_inactive[default]</code> — [source](../acceptance/tests/test_evs.py#L968)
+- <code>acceptance/tests/test_evs.py::test_active_only_leaves_out_the_members_marked_inactive[false]</code> — [source](../acceptance/tests/test_evs.py#L968)
+- <code>acceptance/tests/test_evs.py::test_active_only_leaves_out_the_members_marked_inactive[true]</code> — [source](../acceptance/tests/test_evs.py#L968)
+- <code>acceptance/tests/test_evs.py::test_count_and_offset_select_the_members_and_total_counts_them_all[first]</code> — [source](../acceptance/tests/test_evs.py#L932)
+- <code>acceptance/tests/test_evs.py::test_count_and_offset_select_the_members_and_total_counts_them_all[last]</code> — [source](../acceptance/tests/test_evs.py#L932)
+- <code>acceptance/tests/test_evs.py::test_count_and_offset_select_the_members_and_total_counts_them_all[middle]</code> — [source](../acceptance/tests/test_evs.py#L932)
 
 </details>
 
@@ -1587,28 +1587,28 @@ This is an inventory, not a passing test report. [Run reports](../acceptance/REA
 
 | Behaviour checked | Cases | Requirements | Evidence |
 |---|---:|---|---|
-| A busy kind is reported as truncated while other requested kinds still contribute results. | 4 | [`get_concept_neighborhood-1`](specification.md#requirement-get_concept_neighborhood-1) | [Test](../acceptance/tests/test_evs.py#L1090) |
-| A supplied per-kind allowance limits the nodes that kind contributes and records its truncation. | 2 | [`get_concept_neighborhood-6`](specification.md#requirement-get_concept_neighborhood-6) | [Test](../acceptance/tests/test_evs.py#L1120) |
-| A failed call's reported attempts agree with actual requests, including retries; this case does not prove every internal request-budget boundary. | 2 | [`get_concept_neighborhood-5`](specification.md#requirement-get_concept_neighborhood-5) | [Test](../acceptance/tests/test_evs.py#L1164) |
-| Renaming a relationship cannot change its negative or positive classification. | 1 | [`get_concept_neighborhood-2`](specification.md#requirement-get_concept_neighborhood-2) | [Test](../acceptance/tests/test_evs.py#L1192) |
-| Negative edges remain visible and marked, but traversal beyond them requires explicit inclusion. | 2 | [`get_concept_neighborhood-3`](specification.md#requirement-get_concept_neighborhood-3) | [Test](../acceptance/tests/test_evs.py#L1237) |
-| An excessive node limit is capped and the result reports the applied maximum. | 1 | [`get_concept_neighborhood-4`](specification.md#requirement-get_concept_neighborhood-4) | [Test](../acceptance/tests/test_evs.py#L1265) |
+| A busy kind is reported as truncated while other requested kinds still contribute results. | 4 | [`get_concept_neighborhood-1`](specification.md#requirement-get_concept_neighborhood-1) | [Test](../acceptance/tests/test_evs.py#L1106) |
+| A supplied per-kind allowance limits the nodes that kind contributes and records its truncation. | 2 | [`get_concept_neighborhood-6`](specification.md#requirement-get_concept_neighborhood-6) | [Test](../acceptance/tests/test_evs.py#L1136) |
+| A failed call's reported attempts agree with actual requests, including retries; this case does not prove every internal request-budget boundary. | 2 | [`get_concept_neighborhood-5`](specification.md#requirement-get_concept_neighborhood-5) | [Test](../acceptance/tests/test_evs.py#L1180) |
+| Renaming a relationship cannot change its negative or positive classification. | 1 | [`get_concept_neighborhood-2`](specification.md#requirement-get_concept_neighborhood-2) | [Test](../acceptance/tests/test_evs.py#L1208) |
+| Negative edges remain visible and marked, but traversal beyond them requires explicit inclusion. | 2 | [`get_concept_neighborhood-3`](specification.md#requirement-get_concept_neighborhood-3) | [Test](../acceptance/tests/test_evs.py#L1253) |
+| An excessive node limit is capped and the result reports the applied maximum. | 1 | [`get_concept_neighborhood-4`](specification.md#requirement-get_concept_neighborhood-4) | [Test](../acceptance/tests/test_evs.py#L1281) |
 
 <details>
 <summary>Exact executable cases (12)</summary>
 
-- <code>acceptance/tests/test_evs.py::test_a_kind_that_reaches_its_budget_starves_no_other[in-order-associations]</code> — [source](../acceptance/tests/test_evs.py#L1090)
-- <code>acceptance/tests/test_evs.py::test_a_kind_that_reaches_its_budget_starves_no_other[in-order-roles]</code> — [source](../acceptance/tests/test_evs.py#L1090)
-- <code>acceptance/tests/test_evs.py::test_a_kind_that_reaches_its_budget_starves_no_other[reversed-associations]</code> — [source](../acceptance/tests/test_evs.py#L1090)
-- <code>acceptance/tests/test_evs.py::test_a_kind_that_reaches_its_budget_starves_no_other[reversed-roles]</code> — [source](../acceptance/tests/test_evs.py#L1090)
-- <code>acceptance/tests/test_evs.py::test_a_node_limit_above_the_maximum_is_applied_as_the_maximum</code> — [source](../acceptance/tests/test_evs.py#L1265)
-- <code>acceptance/tests/test_evs.py::test_budget_per_kind_bounds_the_nodes_each_kind_adds[associations]</code> — [source](../acceptance/tests/test_evs.py#L1120)
-- <code>acceptance/tests/test_evs.py::test_budget_per_kind_bounds_the_nodes_each_kind_adds[roles]</code> — [source](../acceptance/tests/test_evs.py#L1120)
-- <code>acceptance/tests/test_evs.py::test_negative_edges_are_returned_marked_and_followed_only_when_included[default]</code> — [source](../acceptance/tests/test_evs.py#L1237)
-- <code>acceptance/tests/test_evs.py::test_negative_edges_are_returned_marked_and_followed_only_when_included[included]</code> — [source](../acceptance/tests/test_evs.py#L1237)
-- <code>acceptance/tests/test_evs.py::test_polarity_follows_the_relationship_code_not_its_name</code> — [source](../acceptance/tests/test_evs.py#L1192)
-- <code>acceptance/tests/test_evs.py::test_the_attempts_a_failed_call_reports_are_the_requests_it_made[get_concept_hierarchy]</code> — [source](../acceptance/tests/test_evs.py#L1164)
-- <code>acceptance/tests/test_evs.py::test_the_attempts_a_failed_call_reports_are_the_requests_it_made[get_concept_neighborhood]</code> — [source](../acceptance/tests/test_evs.py#L1164)
+- <code>acceptance/tests/test_evs.py::test_a_kind_that_reaches_its_budget_starves_no_other[in-order-associations]</code> — [source](../acceptance/tests/test_evs.py#L1106)
+- <code>acceptance/tests/test_evs.py::test_a_kind_that_reaches_its_budget_starves_no_other[in-order-roles]</code> — [source](../acceptance/tests/test_evs.py#L1106)
+- <code>acceptance/tests/test_evs.py::test_a_kind_that_reaches_its_budget_starves_no_other[reversed-associations]</code> — [source](../acceptance/tests/test_evs.py#L1106)
+- <code>acceptance/tests/test_evs.py::test_a_kind_that_reaches_its_budget_starves_no_other[reversed-roles]</code> — [source](../acceptance/tests/test_evs.py#L1106)
+- <code>acceptance/tests/test_evs.py::test_a_node_limit_above_the_maximum_is_applied_as_the_maximum</code> — [source](../acceptance/tests/test_evs.py#L1281)
+- <code>acceptance/tests/test_evs.py::test_budget_per_kind_bounds_the_nodes_each_kind_adds[associations]</code> — [source](../acceptance/tests/test_evs.py#L1136)
+- <code>acceptance/tests/test_evs.py::test_budget_per_kind_bounds_the_nodes_each_kind_adds[roles]</code> — [source](../acceptance/tests/test_evs.py#L1136)
+- <code>acceptance/tests/test_evs.py::test_negative_edges_are_returned_marked_and_followed_only_when_included[default]</code> — [source](../acceptance/tests/test_evs.py#L1253)
+- <code>acceptance/tests/test_evs.py::test_negative_edges_are_returned_marked_and_followed_only_when_included[included]</code> — [source](../acceptance/tests/test_evs.py#L1253)
+- <code>acceptance/tests/test_evs.py::test_polarity_follows_the_relationship_code_not_its_name</code> — [source](../acceptance/tests/test_evs.py#L1208)
+- <code>acceptance/tests/test_evs.py::test_the_attempts_a_failed_call_reports_are_the_requests_it_made[get_concept_hierarchy]</code> — [source](../acceptance/tests/test_evs.py#L1180)
+- <code>acceptance/tests/test_evs.py::test_the_attempts_a_failed_call_reports_are_the_requests_it_made[get_concept_neighborhood]</code> — [source](../acceptance/tests/test_evs.py#L1180)
 
 </details>
 
@@ -1626,16 +1626,16 @@ This is an inventory, not a passing test report. [Run reports](../acceptance/REA
 
 | Behaviour checked | Cases | Requirements | Evidence |
 |---|---:|---|---|
-| Subsets are the concept's published subset associations in source order. | 1 | [`get_concept_subsets-1`](specification.md#requirement-get_concept_subsets-1) | [Test](../acceptance/tests/test_evs.py#L1285) |
-| Mappings preserve recorded source content and order in fixture mode; live mappings carry target identity, relation and matching release provenance. | 1 | [`get_concept_mappings-1`](specification.md#requirement-get_concept_mappings-1) | [Test](../acceptance/tests/test_evs.py#L1312) |
-| Target-terminology filtering uses exact matching, including case. | 1 | [`get_concept_mappings-2`](specification.md#requirement-get_concept_mappings-2) | [Test](../acceptance/tests/test_evs.py#L1332) |
+| Subsets are the concept's published subset associations in source order. | 1 | [`get_concept_subsets-1`](specification.md#requirement-get_concept_subsets-1) | [Test](../acceptance/tests/test_evs.py#L1301) |
+| Mappings preserve recorded source content and order in fixture mode; live mappings carry target identity, relation and matching release provenance. | 1 | [`get_concept_mappings-1`](specification.md#requirement-get_concept_mappings-1) | [Test](../acceptance/tests/test_evs.py#L1328) |
+| Target-terminology filtering uses exact matching, including case. | 1 | [`get_concept_mappings-2`](specification.md#requirement-get_concept_mappings-2) | [Test](../acceptance/tests/test_evs.py#L1348) |
 
 <details>
 <summary>Exact executable cases (3)</summary>
 
-- <code>acceptance/tests/test_evs.py::test_target_terminology_keeps_the_maps_with_that_target_and_no_other</code> — [source](../acceptance/tests/test_evs.py#L1332)
-- <code>acceptance/tests/test_evs.py::test_the_mappings_are_the_concept_s_maps_unchanged_in_order</code> — [source](../acceptance/tests/test_evs.py#L1312)
-- <code>acceptance/tests/test_evs.py::test_the_subsets_are_the_concept_s_subset_associations_in_order</code> — [source](../acceptance/tests/test_evs.py#L1285)
+- <code>acceptance/tests/test_evs.py::test_target_terminology_keeps_the_maps_with_that_target_and_no_other</code> — [source](../acceptance/tests/test_evs.py#L1348)
+- <code>acceptance/tests/test_evs.py::test_the_mappings_are_the_concept_s_maps_unchanged_in_order</code> — [source](../acceptance/tests/test_evs.py#L1328)
+- <code>acceptance/tests/test_evs.py::test_the_subsets_are_the_concept_s_subset_associations_in_order</code> — [source](../acceptance/tests/test_evs.py#L1301)
 
 </details>
 
@@ -1653,17 +1653,17 @@ This is an inventory, not a passing test report. [Run reports](../acceptance/REA
 
 | Behaviour checked | Cases | Requirements | Evidence |
 |---|---:|---|---|
-| Retired entries retain their status and exactly the replacements named by the source. | 2 | [`resolve_retired_code-1`](specification.md#requirement-resolve_retired_code-1) | [Test](../acceptance/tests/test_evs.py#L1384) |
-| Active entries report their status with no replacement. | 1 | [`resolve_retired_code-2`](specification.md#requirement-resolve_retired_code-2) | [Test](../acceptance/tests/test_evs.py#L1418) |
-| A source-specific merge preserves the producing replacement row's action and date. | 1 | [`resolve_retired_code-1`](specification.md#requirement-resolve_retired_code-1) | [Test](../acceptance/tests/test_evs.py#L1436) |
+| Retired entries retain their status and exactly the replacements named by the source. | 2 | [`resolve_retired_code-1`](specification.md#requirement-resolve_retired_code-1) | [Test](../acceptance/tests/test_evs.py#L1400) |
+| Active entries report their status with no replacement. | 1 | [`resolve_retired_code-2`](specification.md#requirement-resolve_retired_code-2) | [Test](../acceptance/tests/test_evs.py#L1434) |
+| A source-specific merge preserves the producing replacement row's action and date. | 1 | [`resolve_retired_code-1`](specification.md#requirement-resolve_retired_code-1) | [Test](../acceptance/tests/test_evs.py#L1452) |
 
 <details>
 <summary>Exact executable cases (4)</summary>
 
-- <code>acceptance/tests/test_evs.py::test_a_merge_replacement_preserves_its_own_action_and_date</code> — [source](../acceptance/tests/test_evs.py#L1436)
-- <code>acceptance/tests/test_evs.py::test_a_retired_code_is_inactive_with_its_status_and_replacements[replaced]</code> — [source](../acceptance/tests/test_evs.py#L1384)
-- <code>acceptance/tests/test_evs.py::test_a_retired_code_is_inactive_with_its_status_and_replacements[unreplaced]</code> — [source](../acceptance/tests/test_evs.py#L1384)
-- <code>acceptance/tests/test_evs.py::test_an_active_code_is_active_with_its_status_and_no_replacement</code> — [source](../acceptance/tests/test_evs.py#L1418)
+- <code>acceptance/tests/test_evs.py::test_a_merge_replacement_preserves_its_own_action_and_date</code> — [source](../acceptance/tests/test_evs.py#L1452)
+- <code>acceptance/tests/test_evs.py::test_a_retired_code_is_inactive_with_its_status_and_replacements[replaced]</code> — [source](../acceptance/tests/test_evs.py#L1400)
+- <code>acceptance/tests/test_evs.py::test_a_retired_code_is_inactive_with_its_status_and_replacements[unreplaced]</code> — [source](../acceptance/tests/test_evs.py#L1400)
+- <code>acceptance/tests/test_evs.py::test_an_active_code_is_active_with_its_status_and_no_replacement</code> — [source](../acceptance/tests/test_evs.py#L1434)
 
 </details>
 
@@ -1681,17 +1681,17 @@ This is an inventory, not a passing test report. [Run reports](../acceptance/REA
 
 | Behaviour checked | Cases | Requirements | Evidence |
 |---|---:|---|---|
-| The recorded catalogue matches exactly in fixture mode; live entries carry code, name, kind, polarity and matching release provenance. | 1 | [`list_relationships-1`](specification.md#requirement-list_relationships-1) | [Test](../acceptance/tests/test_evs.py#L1464) |
-| Catalogue polarity remains correct when source relationship names change. | 1 | [`list_relationships-2`](specification.md#requirement-list_relationships-2) | [Test](../acceptance/tests/test_evs.py#L1492) |
-| Catalogue and neighbourhood calls reject a missing exclusion code and name what is absent. | 2 | [`list_relationships-3`](specification.md#requirement-list_relationships-3) | [Test](../acceptance/tests/test_evs.py#L1516) |
+| The recorded catalogue matches exactly in fixture mode; live entries carry code, name, kind, polarity and matching release provenance. | 1 | [`list_relationships-1`](specification.md#requirement-list_relationships-1) | [Test](../acceptance/tests/test_evs.py#L1480) |
+| Catalogue polarity remains correct when source relationship names change. | 1 | [`list_relationships-2`](specification.md#requirement-list_relationships-2) | [Test](../acceptance/tests/test_evs.py#L1508) |
+| Catalogue and neighbourhood calls reject a missing exclusion code and name what is absent. | 2 | [`list_relationships-3`](specification.md#requirement-list_relationships-3) | [Test](../acceptance/tests/test_evs.py#L1532) |
 
 <details>
 <summary>Exact executable cases (4)</summary>
 
-- <code>acceptance/tests/test_evs.py::test_a_catalogue_without_a_code_of_the_exclusion_set_fails_closed[get_concept_neighborhood]</code> — [source](../acceptance/tests/test_evs.py#L1516)
-- <code>acceptance/tests/test_evs.py::test_a_catalogue_without_a_code_of_the_exclusion_set_fails_closed[list_relationships]</code> — [source](../acceptance/tests/test_evs.py#L1516)
-- <code>acceptance/tests/test_evs.py::test_a_relationship_s_polarity_follows_its_code_not_its_name</code> — [source](../acceptance/tests/test_evs.py#L1492)
-- <code>acceptance/tests/test_evs.py::test_every_relationship_of_the_catalogue_is_listed_by_code_name_and_kind</code> — [source](../acceptance/tests/test_evs.py#L1464)
+- <code>acceptance/tests/test_evs.py::test_a_catalogue_without_a_code_of_the_exclusion_set_fails_closed[get_concept_neighborhood]</code> — [source](../acceptance/tests/test_evs.py#L1532)
+- <code>acceptance/tests/test_evs.py::test_a_catalogue_without_a_code_of_the_exclusion_set_fails_closed[list_relationships]</code> — [source](../acceptance/tests/test_evs.py#L1532)
+- <code>acceptance/tests/test_evs.py::test_a_relationship_s_polarity_follows_its_code_not_its_name</code> — [source](../acceptance/tests/test_evs.py#L1508)
+- <code>acceptance/tests/test_evs.py::test_every_relationship_of_the_catalogue_is_listed_by_code_name_and_kind</code> — [source](../acceptance/tests/test_evs.py#L1480)
 
 </details>
 
