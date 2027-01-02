@@ -1,0 +1,94 @@
+name: Automatic review
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+
+permissions:
+  pull-requests: read
+
+concurrency:
+  group: automatic-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    name: Automatic review finished
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 41
+    steps:
+      - name: Require a finished Copilot review
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          fail() {
+            printf '::error::%s\n' "$1" >&2
+            exit 1
+          }
+
+          event=$(jq -ec '.pull_request | {number, author: .user.login}' "$GITHUB_EVENT_PATH") ||
+            fail 'Could not read the pull request event; check the workflow event and rerun.'
+          pr_number=$(jq -er '.number | select(type == "number")' <<<"$event") ||
+            fail 'The pull request event has no number; check the workflow event and rerun.'
+          author=$(jq -er '.author | select(type == "string" and length > 0)' <<<"$event") ||
+            fail 'The pull request event has no author; check the workflow event and rerun.'
+
+          pr_endpoint="repos/$GITHUB_REPOSITORY/pulls/$pr_number"
+          reviews_endpoint="$pr_endpoint/reviews"
+          reviewer='copilot-pull-request-reviewer'
+          refusal_pattern='(^|[[:space:]])(error:|unable to (review|complete)|cannot review|can.t review|could not review|not able to review|review (was )?(refused|declined))'
+          max_polls=40
+          if [[ "$author" == 'dependabot[bot]' ]]; then
+            max_polls=1
+          fi
+
+          for ((poll = 1; poll <= max_polls; poll += 1)); do
+            live_pr=$(gh api "$pr_endpoint" 2>/dev/null) ||
+              fail 'Could not read the live pull request; check pull-request read permission and rerun.'
+            live_head=$(jq -er '.head.sha | select(type == "string" and length > 0)' <<<"$live_pr" 2>/dev/null) ||
+              fail 'GitHub returned no live pull-request head; check the API response and rerun.'
+            review_pages=$(gh api "$reviews_endpoint" --paginate 2>/dev/null) ||
+              fail 'Could not read pull request reviews; check pull-request read permission and rerun.'
+            reviews=$(jq -sc 'add | if type == "array" then . else error("not an array") end' <<<"$review_pages" 2>/dev/null) ||
+              fail 'GitHub returned an unusable review list; check the API response and rerun.'
+            usable=$(jq -r \
+              --arg reviewer "$reviewer" \
+              --arg head "$live_head" \
+              --arg refusal "$refusal_pattern" '
+                [ .[]
+                  | select(.user.login? == $reviewer and .commit_id? == $head)
+                  | {
+                      state: (.state // ""),
+                      body: (.body // ""),
+                      submitted_at: (.submitted_at // "")
+                    }
+                ]
+                | sort_by(.submitted_at)
+                | last
+                | if . == null then false
+                  else
+                    (.state == "APPROVED" or .state == "COMMENTED" or .state == "CHANGES_REQUESTED")
+                    and ((.body | test($refusal; "i")) | not)
+                  end
+              ' <<<"$reviews" 2>/dev/null) ||
+              fail 'GitHub returned unusable review data; check the API response and rerun.'
+
+            if [[ "$usable" == 'true' ]]; then
+              printf 'A completed Copilot review matches live pull-request head %s.\n' "$live_head"
+              exit 0
+            fi
+
+            if [[ "$author" == 'dependabot[bot]' ]]; then
+              fail 'No completed Copilot review matches the live Dependabot head. Request a Copilot review, then rerun this check after it is recorded.'
+            fi
+
+            if [[ "$poll" -lt "$max_polls" ]]; then
+              sleep 60
+            fi
+          done
+
+          fail 'No completed Copilot review matches the live pull-request head after 40 minutes. Request a Copilot review, then rerun this check after it is recorded.'
