@@ -390,6 +390,8 @@ class AutomaticReviewWorkflowTest(unittest.TestCase):
             "Error: unable to complete this review",
             "<!-- ccr-overview-v2 -->\nError: unable to complete this review",
             "## Pull request overview\nError: unable to complete this review",
+            "Error: failed\n\n### 🟢 Approval recommended",
+            "### Pull request overview",
             "",
         ]
         for body in rejected_bodies:
