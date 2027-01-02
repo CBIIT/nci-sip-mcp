@@ -644,6 +644,7 @@ ignored `tmp/` directories.
 | Pin consistency | Tests read mutable versions, action SHAs and image digests from their owning manifests, validate their full form and compare consumers. Non-pin workflow expectations remain exact independent values. The Trivy image reference lives in `container/trivy-image.txt`; each standalone Dockerfile retains its own Amazon Linux base reference, checked for equality. |
 | Acceptance ratchet (CI) | Every fixture-mode test has the outcome in `acceptance/expected/fixture.json`, including expected failures. An intentional move updates that file in the same pull request; a base `passed` outcome that regresses or is removed also needs its exact base-bound transition in `acceptance/expected/regressions.yaml`. `pdm run acceptance-expected update acceptance/fixture.json` writes current outcomes from a fresh report, and `pdm run acceptance-status` updates the functional-status tables. Review the ratchet diff, not just the CI result. See the [acceptance ratchet](acceptance/README.md#ci-the-ratchet-on-expected-outcomes) for scope. |
 | Tests and coverage | PR CI runs the full core-and-scripts suite and acceptance self-tests, fails below the coverage minimum of standard 3, and warns when the aim is missed |
+| Automatic review finished (CI only) | `.github/workflows/automatic-review.yml` skips draft pull requests and starts again when a pull request is marked ready. It accepts only a completed Copilot review for the live pull-request head. Ordinary pull requests are checked once a minute for up to 40 minutes; Dependabot pull requests fail promptly with instructions to request a review and rerun the check. The job has only `pull-requests: read` permission and does not check out pull-request code. The check verifies review presence, not approval or comment resolution, and is not required by repository rules until the owner adds its exact name after a successful run. |
 | Local run (CI only) | The documented setup, walked literally on `macos-latest` and `ubuntu-24.04` (`.github/workflows/local-run.yml`, on pushes to `main`, weekly, by hand, and on pull requests that touch the install paths). Rerunning preparation replaces the EVS sample and companion context artifacts in that run. Change a documented command and its workflow line together; the [workflow test](tests/test_local_run_workflow.py) compares them and records CI-only exceptions. Not a required check: it uses live EVS |
 | Documentation npm advisory audit (CI only) | JSON from `npm audit --prefix docs/site-assets --audit-level high --json` distinguishes findings from execution errors. The documentation-audit job reports verified findings; Pages requires `advisories == 'none'`. Errors fail. Audit's separate npm job uses the change scope below. Npm findings gate Pages, not server releases |
 | Dependency audit (CI only) | The five-day age policy applies to both PDM locks. Audit checks all groups and platforms separately for the root and `infra/aws`, plus the installed PDM tool environment. Only the root has the local acceptance and separately verified terminology exclusions. Validated reports and actual exit codes distinguish findings from errors. Audits use the change scope below. Dependency review still rejects High-severity introductions. Dependabot groups weekly updates for Actions, Docker and npm after a seven-day cooldown. [SECURITY.md](SECURITY.md) gives vulnerability reporting |
@@ -870,6 +871,14 @@ reports approval enablement; a zero required-review count does not establish tha
 The [owner's decision](https://github.com/CBIIT/nci-sip-mcp/issues/955#issuecomment-7892921256)
 is to keep Copilot approvals off. Follow the
 [review and HANDOFF rules](docs/process.md#how-work-is-done) for draft and ready PRs.
+
+The separate `Automatic review finished` job check in
+[`automatic-review.yml`](.github/workflows/automatic-review.yml) verifies a completed Copilot
+review against the live pull-request head. It neither requests a review nor changes repository
+rules, and it does not require approval or resolved comments. Drafts skip promptly; a ready event
+starts the check. Ordinary pull requests wait up to 40 minutes, while Dependabot pull requests fail
+immediately when no matching review exists. The owner
+may require the check by its exact name after its first successful run.
 
 At the required-check step, thread resolution is a separately approved rule. Only strict
 status checks had the one-week trial, applied `2026-11-27T19:36:14Z` with checkpoint

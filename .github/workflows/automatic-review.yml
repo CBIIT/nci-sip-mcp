@@ -39,8 +39,8 @@ jobs:
 
           pr_endpoint="repos/$GITHUB_REPOSITORY/pulls/$pr_number"
           reviews_endpoint="$pr_endpoint/reviews"
-          reviewer='copilot-pull-request-reviewer'
-          refusal_pattern='(^|[[:space:]])(error:|unable to (review|complete)|cannot review|can.t review|could not review|not able to review|review (was )?(refused|declined))'
+          reviewer='copilot-pull-request-reviewer[bot]'
+          refusal_pattern='(^[[:space:]]*error:|(^|[[:space:]])(?:(copilot|i)[[:space:]]+)?(encountered an error|wasn.t able to review|was not able to review|unable to (review|complete)|couldn.t (review|complete)|could not (review|complete)|cannot (review|complete)|can.t (review|complete)|failed to (review|complete)|review failed|review (was )?(refused|declined)|refusal to review))'
           max_polls=40
           if [[ "$author" == 'dependabot[bot]' ]]; then
             max_polls=1
