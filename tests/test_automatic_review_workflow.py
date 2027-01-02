@@ -390,8 +390,8 @@ class AutomaticReviewWorkflowTest(unittest.TestCase):
                 "an earlier attempt said: Copilot was unable to review this pull request."
             ),
             (
-                "<!-- ccr-overview-v2 -->\nLooks good.\n\n"
-                "<!-- later review context -->\n> Error: unable to complete this review"
+                "<!-- ccr-overview-v2 --> Looks good "
+                "<!-- later review context --> Error: unable to complete this review"
             ),
         ]
         script = run_step(self, job)
