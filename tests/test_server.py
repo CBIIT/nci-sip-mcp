@@ -394,26 +394,24 @@ class ConceptStageTest(ServerFixture):
         get_concept results backed by FakeEVS.
         """
         self.evs.concepts = {
-            "C_OBSOLETE": concept("C_OBSOLETE", active=False, conceptStatus="Obsolete_Concept"),
-            "C_DEPRECATED": concept(
-                "C_DEPRECATED", active=False, conceptStatus="Deprecated_Concept"
-            ),
-            "C_RETIRED": concept("C_RETIRED", active=False),
+            "C900001": concept("C900001", active=False, conceptStatus="Obsolete_Concept"),
+            "C900002": concept("C900002", active=False, conceptStatus="Deprecated_Concept"),
+            "C900003": concept("C900003", active=False),
         }
 
         results = {
             code: self.call("get_concept", code=code)[1]
-            for code in ("C_OBSOLETE", "C_DEPRECATED", "C_RETIRED")
+            for code in ("C900001", "C900002", "C900003")
         }
 
         self.assertEqual(
             {code: row.get("stage") for code, row in results.items()},
-            {"C_OBSOLETE": "obsolete", "C_DEPRECATED": "deprecated", "C_RETIRED": "retired"},
+            {"C900001": "obsolete", "C900002": "deprecated", "C900003": "retired"},
         )
         self.assertTrue(all(row["active"] is False for row in results.values()))
-        self.assertEqual(results["C_OBSOLETE"]["status"], "Obsolete_Concept")
-        self.assertEqual(results["C_DEPRECATED"]["status"], "Deprecated_Concept")
-        self.assertNotIn("status", results["C_RETIRED"])
+        self.assertEqual(results["C900001"]["status"], "Obsolete_Concept")
+        self.assertEqual(results["C900002"]["status"], "Deprecated_Concept")
+        self.assertNotIn("status", results["C900003"])
         self.assertEqual(len(self.evs.calls), 3)
         self.assertEqual({call[0] for call in self.evs.calls}, {"get_concept"})
 
@@ -425,12 +423,10 @@ class ConceptStageTest(ServerFixture):
         Interface: public MCP get_concept results backed by FakeEVS.
         """
         self.evs.concepts = {
-            "C_MISSING": concept("C_MISSING", active=True),
-            "C_UNKNOWN": concept("C_UNKNOWN", active=True, conceptStatus="Local_Review"),
-            "C_HEADER": concept("C_HEADER", active=True, conceptStatus="Header_Concept"),
-            "C_PROVISIONAL": concept(
-                "C_PROVISIONAL", active=True, conceptStatus="Provisional_Concept"
-            ),
+            "C900004": concept("C900004", active=True),
+            "C900005": concept("C900005", active=True, conceptStatus="Local_Review"),
+            "C900006": concept("C900006", active=True, conceptStatus="Header_Concept"),
+            "C900007": concept("C900007", active=True, conceptStatus="Provisional_Concept"),
         }
 
         rows = [self.call("get_concept", code=code)[1] for code in self.evs.concepts]
@@ -443,44 +439,26 @@ class ConceptStageTest(ServerFixture):
         self.assertEqual(rows[3]["status"], "Provisional_Concept")
 
     def test_unknown_non_ncit_status_gets_active_stage_without_extra_reads(self):
-        """Given a live concept has an unknown status,
-        when MCP get_concept returns it, then stage is active and its status is unchanged.
+        """Given a non-NCIt live concept has an unknown status,
+        when MCP get_concept returns it, then stage is active and its fields are unchanged.
         Regression: rejecting an unfamiliar status would discard a valid upstream result.
         Coverage gap: no caller-boundary check covered unknown-status fallback on the live
-        path. Interface: public MCP get_concept results for both status-bearing and
-        status-only records backed by FakeEVS.
+        path for another terminology. Interface: public MCP get_concept result backed by FakeEVS.
         """
         self.evs.concepts = {
             "X1": concept("X1", terminology="other", active=True, conceptStatus="Local_Review"),
-            "X2": {
-                "code": "X2",
-                "name": "Status Only",
-                "terminology": "other",
-                "version": "26.06e",
-                "conceptStatus": "Local_Review",
-            },
         }
 
-        results = {
-            code: self.call("get_concept", terminology="other", code=code)[1]
-            for code in ("X1", "X2")
-        }
+        failed, result = self.call("get_concept", terminology="other", code="X1")
 
-        self.assertEqual(
-            {code: row.get("stage") for code, row in results.items()},
-            {"X1": "active", "X2": "active"},
-        )
-        self.assertIs(results["X1"]["active"], True)
-        self.assertNotIn("active", results["X2"])
-        self.assertEqual(results["X1"]["status"], "Local_Review")
-        self.assertEqual(results["X2"]["status"], "Local_Review")
-        self.assertNotIn("warning", results["X2"])
+        self.assertFalse(failed, result)
+        self.assertEqual(result.get("stage"), "active")
+        self.assertIs(result["active"], True)
+        self.assertEqual(result["status"], "Local_Review")
+        self.assertNotIn("warning", result)
         self.assertEqual(
             self.evs.calls,
-            [
-                ("get_concept", "other_26.06e", "X1"),
-                ("get_concept", "other_26.06e", "X2"),
-            ],
+            [("get_concept", "other_26.06e", "X1")],
         )
 
 

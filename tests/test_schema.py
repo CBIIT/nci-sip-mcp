@@ -39,6 +39,7 @@ class SchemaTest(ServerFixture):
 
         self.assertIn("stage", concept_shape["properties"])
         self.assertNotIn("stage", concept_shape["required"])
+        self.assertIn("active", concept_shape["required"])
         self.assertEqual(
             set(concept_shape["properties"]["stage"]["enum"]),
             {"retired", "obsolete", "deprecated", "active"},
@@ -47,6 +48,9 @@ class SchemaTest(ServerFixture):
         base.pop("stage", None)
         self.assertTrue(validator.is_valid(base))
         self.assertTrue(validator.is_valid(base | {"stage": "active"}))
+        status_only = base | {"status": "Local_Review", "stage": "active"}
+        status_only.pop("active")
+        self.assertFalse(validator.is_valid(status_only))
         self.assertFalse(validator.is_valid(base | {"stage": "unknown"}))
 
     def test_truncation_schema_rejects_unknown_bounds_and_fields_on_complete_results(self):

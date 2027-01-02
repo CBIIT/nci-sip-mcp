@@ -513,7 +513,9 @@ def search(
     whether or not anything matches the query; `bm25` returns only
     concepts that share a term with it.
 
-    Each hit's concept shows `active` and `status` when supplied by EVS.
+    Each hit's concept shows `active` and `status` when supplied by EVS, plus a derived `stage`
+    when it is a concept record. `stage` does not change those source fields: retirement evidence
+    takes precedence, then obsolete, deprecated, and active for other statuses.
     A concept of an index built from a release archive shows `status` for one status value;
     with two or more it has no `status`, and `statuses` lists them all in file order.
     `active` is false exactly when one of them is Retired_Concept.
@@ -564,8 +566,9 @@ def lookup(
     otherwise the call fails with
     `upstream_unavailable`.
 
-    Both live and cached concepts show `active` and `status` when supplied by EVS; a cached
-    concept from a release archive with two or more status values has `statuses` instead.
+    Both live and cached concepts show `active` and `status` when supplied by EVS, plus a derived
+    `stage`; a cached concept from a release archive with two or more status values has `statuses`
+    instead. The stage does not change these source fields.
     When the local index holds a different release than the current
     one, the call fails with `release_mismatch` for every code, so that
     results from two releases are never mixed. `live_only=true` skips both

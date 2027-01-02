@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from itertools import batched
 from typing import Annotated, Any, NotRequired, TypedDict
 
@@ -371,8 +372,7 @@ def _cohort_result(
     edges = [edge for edge in graph["edges"] if {edge["sourceCode"], edge["targetCode"]} <= present]
     root = graph["nodes"][0]
     return {
-        "active": root["active"],
-        **({"status": root["status"]} if "status" in root else {}),
+        **_cohort_concept_fields(root),
         "codes": codes,
         "excluded": excluded,
         "edges": edges + [row["edge"] for row in excluded],
@@ -381,11 +381,21 @@ def _cohort_result(
     }
 
 
+def _cohort_concept_fields(root: dict[str, Any]) -> dict[str, bool | str]:
+    fields = {"active": root["active"]}
+    if "status" in root:
+        fields["status"] = root["status"]
+    if "stage" in root:
+        fields["stage"] = root["stage"]
+    return fields
+
+
 def _cohort_cut(
-    cut: dict[str, Any], role_cut: dict[str, Any], count: int, maximum: int
+    cut: Mapping[str, Any], role_cut: Mapping[str, Any], count: int, maximum: int
 ) -> dict[str, Any]:
+    result = dict(cut)
     if count > maximum:
-        cut = Truncation(
+        result = Truncation(
             occurred=True,
             bound="nodes",
             limit=maximum,
@@ -394,8 +404,8 @@ def _cohort_cut(
             exact=False,
         ).to_dict()
     if role_cut["occurred"] and role_cut["bound"] != "depth":
-        cut = role_cut
-    return cut
+        result = dict(role_cut)
+    return result
 
 
 def expand_cohort(
@@ -424,12 +434,13 @@ def expand_cohort(
     exclusion roles withhold.
 
     Returns active and status of the concept asked about, as EVS gives them (active is false for
-    a retired concept), codes, excluded (every exclusion assertion, whether or not the code is
-    kept), edges and truncation naming any bound that omitted content. The root and each
-    assertion cite the pinned batch that supplied it, distinguishing role reads from hierarchy
-    reads. The role and descendant walks each keep the hard traversal edge bound, regardless of
-    maxNodes. Only the root's exclusion roles govern the cohort, not those of descendants, and
-    they withhold the named code alone: its descendants in the cohort stay in codes.
+    a retired concept), plus its derived stage, codes, excluded (every exclusion assertion,
+    whether or not the code is kept), edges and truncation naming any bound that omitted content.
+    The root and each assertion cite the pinned batch that supplied it, distinguishing role reads
+    from hierarchy reads. The role and descendant walks each keep the hard traversal edge bound,
+    regardless of maxNodes. Only the root's exclusion roles govern the cohort, not those of
+    descendants, and they withhold the named code alone: its descendants in the cohort stay in
+    codes.
 
     not_found for an unknown code; bound_exceeded when the request limit is spent before a
     result exists; release_not_available when a stateful handshake HTTP session's or stdio

@@ -303,7 +303,7 @@ Evidence (linked request/response files retain their original form):
 
 - [acceptance/fixtures/recorded/cadsr/vm-match-male.json](../../acceptance/fixtures/recorded/cadsr/vm-match-male.json) — recorded on 2026-10-03; POST cadsr /vmMatch/v1/vmMatch; SHA-256 `739daa720101c52a2d6749e112dd98ec2097a8faa5b97c46d40d74824403502e`.
 - [acceptance/request-forms/cadsr.md](../../acceptance/request-forms/cadsr.md) — document; SHA-256 `84eb4a3aaa1b905ffb606204153cb88ff385a1ea957d3140be5a33a78dad5890`.
-- [spec/tools.yaml](../../spec/tools.yaml) — document; SHA-256 `e642dcfc9dbf1296e0c753e92a58e25aaea0c7b70b6faa3ebf6517d499479e04`.
+- [spec/tools.yaml](../../spec/tools.yaml) — document; SHA-256 `6cb2c70920e5ea5a31b1743ec64c56b42862f99fd701593653c4c5f9cd0e9c42`.
 
 | Affected test function | Fixture | Live |
 |---|---|---|

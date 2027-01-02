@@ -10,6 +10,7 @@ from typing import Any, Literal, NotRequired, TypedDict
 
 from .errors import ErrorCode
 from .validation import (
+    ConceptStage,
     DataElementConceptRole,
     DatasetName,
     EdgeType,
@@ -248,6 +249,7 @@ class ConceptResult(TypedDict):
     source_vocabulary: str
     terminology: str
     active: NotRequired[bool]
+    stage: NotRequired[ConceptStage]
     status: NotRequired[str]
     statuses: NotRequired[list[str]]
     evidence: dict[str, Any]
@@ -374,6 +376,7 @@ class Concept(TypedDict):
     terminology: str
     name: str
     active: bool
+    stage: NotRequired[ConceptStage]
     status: NotRequired[str]
     statuses: NotRequired[list[str]]
     leaf: NotRequired[bool]
@@ -523,6 +526,7 @@ class ExcludedCode(TypedDict):
 
 class Cohort(TypedDict):
     active: bool
+    stage: NotRequired[ConceptStage]
     status: NotRequired[str]
     codes: list[str]
     excluded: list[ExcludedCode]
@@ -650,6 +654,7 @@ class Node(TypedDict):
     terminology: str
     name: str
     active: bool
+    stage: NotRequired[ConceptStage]
     status: NotRequired[str]
     leaf: NotRequired[bool]
     provenance: TraversalProvenance
