@@ -17,9 +17,14 @@ from typing import Any
 
 from .errors import PlatformError, call_correlation_id
 from .results import ConceptProvenance, ReleaseReference, _ProvenanceFields
-from .validation import Polarity, ProvenanceSource, ServedBy
+from .validation import ConceptStage, Polarity, ProvenanceSource, ServedBy
 
 _fixture_upstream: ContextVar[bool] = ContextVar("fixture_upstream", default=False)
+_STAGE_STATUS_PRIORITY: tuple[tuple[str, ConceptStage], ...] = (
+    ("Retired_Concept", "retired"),
+    ("Obsolete_Concept", "obsolete"),
+    ("Deprecated_Concept", "deprecated"),
+)
 
 
 @contextmanager
@@ -322,6 +327,7 @@ class NcitConcept:
         if isinstance(self.raw.get("active"), bool):
             data["active"] = self.raw["active"]
         data |= status_fields(self.raw)
+        data |= stage_fields(self.raw)
         if self.warning is not None:
             data["warning"] = self.warning
         return data | {"raw": self.raw} if include_raw else data
@@ -350,6 +356,47 @@ def status_fields(raw: Mapping[str, object]) -> dict[str, str | list[str]]:
             return {"statuses": [str(value) for value in statuses]}
         case _:
             return {}
+
+
+def stage_fields(raw: Mapping[str, object]) -> dict[str, ConceptStage]:
+    """Classify a concept without changing the activity or status supplied by its source."""
+
+    values = _status_values(raw)
+    if raw.get("deprecated") is True or _has_deprecated_property(raw):
+        return {"stage": "retired"}
+    if not isinstance(raw.get("active"), bool) and not values:
+        return {}
+    if stage := _stage_from_status(values):
+        return {"stage": stage}
+    if raw.get("active") is False:
+        return {"stage": "retired"}
+    return {"stage": "active"}
+
+
+def _stage_from_status(values: tuple[str, ...]) -> ConceptStage | None:
+    for status, stage in _STAGE_STATUS_PRIORITY:
+        if status in values:
+            return stage
+    return None
+
+
+def _has_deprecated_property(raw: Mapping[str, object]) -> bool:
+    properties = raw.get("properties")
+    return isinstance(properties, list) and any(
+        isinstance(item, Mapping)
+        and item.get("code") == "owl:deprecated"
+        and item.get("value") == "true"
+        for item in properties
+    )
+
+
+def _status_values(raw: Mapping[str, object]) -> tuple[str, ...]:
+    fields = status_fields(raw)
+    single = fields.get("status")
+    if isinstance(single, str):
+        return (single,)
+    many = fields.get("statuses")
+    return tuple(many) if isinstance(many, list) else ()
 
 
 def shown_model(model: str) -> str:

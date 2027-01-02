@@ -14,7 +14,7 @@ from .evs import (
     retired_search_matches,
     verify_concept_flags,
 )
-from .models import SearchHit, status_fields, upstream_origin, with_attribution
+from .models import SearchHit, stage_fields, status_fields, upstream_origin, with_attribution
 from .release import ReleaseContext
 from .validation import ConceptInclude
 
@@ -41,6 +41,7 @@ def _record(
         result["status"] = raw["conceptStatus"]
     else:
         result |= status_fields(raw)
+    result |= stage_fields(raw)
     if raw.get("leaf") is not None:
         result["leaf"] = raw["leaf"]
     if warning is not None:

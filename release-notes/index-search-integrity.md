@@ -4,7 +4,7 @@
 
 Retired-only search results keep a concept whose status and `active` flag conflict, preserve both
 values, and attach a warning to that concept instead of discarding the page. Validation remains
-page-scoped; the search does not scan every matching concept before reporting `totalKnown`. A
+page-scoped; the search does not scan every matching concept before reporting `totalKnown`.
 An MCP first-page search stays pinned to its selected release while queued and retries once only
 on a replacement that serves it; otherwise `release_mismatch` names a served release or advises
 the operator to rebuild and activate the requested one. A command-line search without a release

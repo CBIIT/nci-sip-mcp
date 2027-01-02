@@ -513,7 +513,14 @@ def search(
     whether or not anything matches the query; `bm25` returns only
     concepts that share a term with it.
 
-    Each hit's concept shows `active` and `status` when supplied by EVS.
+    Each hit's concept shows `active` and `status` when its source supplies them, plus a derived
+    `stage` that does not change those fields. `stage` is `retired` for an archive's top-level
+    `owl:deprecated=true` mark, a stored EVS property with that value, or `Retired_Concept` status.
+    Otherwise, `Obsolete_Concept` and `Deprecated_Concept` give `obsolete` and `deprecated`; then
+    `active=false` gives `retired`, and remaining concepts are `active`. Without an active value,
+    status or deprecation mark, `stage` is absent. Archive-built indexes use the archive mark;
+    REST-built indexes use the stored property, shown only in `raw` when `include_raw` is true.
+    Local search makes no extra EVS read, so stage can differ by index source.
     A concept of an index built from a release archive shows `status` for one status value;
     with two or more it has no `status`, and `statuses` lists them all in file order.
     `active` is false exactly when one of them is Retired_Concept.
@@ -570,8 +577,9 @@ def lookup(
     otherwise the call fails with
     `upstream_unavailable`.
 
-    Both live and cached concepts show `active` and `status` when supplied by EVS; a cached
-    concept from a release archive with two or more status values has `statuses` instead.
+    Both live and cached concepts show `active` and `status` when supplied by EVS, plus a derived
+    `stage`; a cached concept from a release archive with two or more status values has `statuses`
+    instead. The stage does not change these source fields.
     A cached record whose retrieval time is missing, blank, or invalid is returned without
     `provenance.retrievedAt` and with a warning; the server never assigns the time of this call.
     When the local index holds a different release than the current

@@ -1212,6 +1212,97 @@ class ReleaseArchiveTest(MCPSessionTestCase):
         with self.subTest("deprecation mark"):
             self.assertIs(self.indexed("Retired Concept 2003")["raw"].get("deprecated"), True)
 
+    def test_archive_stage_precedence_and_deprecated_status_reach_cli_and_mcp(self):
+        """Given archived owl:deprecated and P310 status metadata,
+        when CLI search and MCP search_concepts serialize indexed concepts, then retirement
+        precedence, Deprecated_Concept, active fallbacks, and original status fields survive.
+        Regression: ignoring owl:deprecated or overwriting active/status(es) changes archive
+        results. Coverage gap: neither public result boundary asserted archive-derived stage.
+        Interface: CLI search hits and MCP search_concepts hits over an activated archive.
+        """
+        deprecated = (
+            b'<owl:deprecated rdf:datatype="http://www.w3.org/2001/XMLSchema#boolean">'
+            b"true</owl:deprecated>"
+        )
+        marked_class = b"http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#C27267"
+        retired_status = b"        <P310>Retired_Concept</P310>\n"
+        marked_start = self.owl.index(marked_class)
+        marked_end = self.owl.index(b"</owl:Class>", marked_start)
+        marked_record = self.owl[marked_start:marked_end]
+        self.assertEqual(marked_record.count(retired_status), 1)
+        marker_over_obsolete = (
+            self.owl[:marked_start]
+            + marked_record.replace(retired_status, b"", 1)
+            + self.owl[marked_end:]
+        )
+        treatment = (
+            b"        <P310>Retired_Concept</P310>\n"
+            b"        <rdfs:label>Treatment</rdfs:label>\n        " + deprecated + b"\n"
+        )
+        deprecated_status = b"        <P108>Telangiectasia</P108>"
+        unknown_status = b"        <P108>Receptor Tyrosine Kinase Inhibition</P108>"
+        self.assertEqual(marker_over_obsolete.count(treatment), 1)
+        self.assertEqual(self.owl.count(deprecated_status), 1)
+        self.assertEqual(self.owl.count(unknown_status), 1)
+        owl = (
+            marker_over_obsolete.replace(
+                treatment, treatment.replace(b"        " + deprecated, b""), 1
+            )
+            .replace(
+                deprecated_status,
+                deprecated_status + b"\n        <P310>Deprecated_Concept</P310>",
+            )
+            .replace(
+                unknown_status,
+                unknown_status + b"\n        <P310>Local_Review</P310>",
+            )
+        )
+        self.mirror.replies[archive_path(RELEASE)] = Reply(body=zip_owl(owl), headers=ZIP)
+        self.succeeded("index-activate", self.built()["buildId"])
+
+        for name, stage in (
+            ("Leukemia (Antiquated)", "obsolete"),
+            ("Lymphoma/Leukemia by Kiel Classification (Antiquated)", "retired"),
+            ("Telangiectasia", "deprecated"),
+            ("Treatment", "retired"),
+            ("Retired Concept 2003", "retired"),
+            ("Overall Emotional Well-Being Question", "active"),
+            ("Receptor Tyrosine Kinase Inhibition", "active"),
+        ):
+            with self.subTest(name=name):
+                row = self.indexed(name)
+                self.assertEqual(row.get("stage"), stage)
+        leukemic = self.indexed("Leukemia (Antiquated)")
+        self.assertIs(leukemic["active"], True)
+        self.assertEqual(leukemic["statuses"], ["Header_Concept", "Obsolete_Concept"])
+        self.assertEqual(leukemic["raw"]["statuses"], ["Header_Concept", "Obsolete_Concept"])
+        marked = self.indexed("Lymphoma/Leukemia by Kiel Classification (Antiquated)")
+        self.assertEqual(marked["statuses"], ["Header_Concept", "Obsolete_Concept"])
+        self.assertIs(marked["raw"]["deprecated"], True)
+        self.assertEqual(self.indexed("Treatment")["status"], "Retired_Concept")
+        telangiectasia = self.indexed("Telangiectasia")
+        self.assertEqual(telangiectasia["status"], "Deprecated_Concept")
+
+        self.settings = Settings.from_env()
+        self.context = Context(self.settings)
+        response = self.session(
+            lambda client: client.call_tool(
+                "search_concepts",
+                {
+                    "terminology": "ncit",
+                    "release": RELEASE,
+                    "query": "Telangiectasia",
+                    "mode": "semantic",
+                    "limit": 10,
+                },
+            )
+        )
+        self.assertFalse(response.is_error, response.structured_content)
+        hits = response.structured_content["results"]
+        matches = [row["concept"] for row in hits if row["concept"]["code"] == "C28194"]
+        self.assertEqual(len(matches), 1, hits)
+        self.assertEqual(matches[0].get("stage"), "deprecated")
+
     def test_class_with_multiple_deprecated_elements_is_refused_in_either_order(self):
         """Given multiple deprecated elements, when built, then refuse regardless of their order."""
         class_start = self.owl.index(

@@ -155,8 +155,9 @@ concept:
     A concept as a terminology tool returns it: these fields, status where the platform
     publishes one, and the sections the caller's include selects. Status is the platform's own,
     unchanged: a status set of the module's would lose what the platform said and differ between
-    terminologies (A9.1). A record-local status/active conflict or unusable stored retrieval time is
-    shown as a warning on that concept; it does not discard the page.
+    terminologies (A9.1). Stage is a derived summary; it does not replace active or status. A
+    record-local status/active conflict or unusable stored retrieval time is shown as a warning
+    on that concept; it does not discard the page.
   fields:
     code:
       content: The bare code the terminology publishes
@@ -182,6 +183,24 @@ concept:
         Every status value of an index built from a release archive, in file order without
         duplicates, when the file gives two or more; status is then absent, since choosing
         one would be invented
+      optional: true
+      of: A8.1
+    stage:
+      content: >-
+        The derived lifecycle stage: retired when an archive record has its top-level
+        `owl:deprecated=true` mark, the source supplies a property with that value, or status is
+        Retired_Concept; Obsolete_Concept and Deprecated_Concept mean obsolete and deprecated.
+        After those markers and statuses, live `active=false` means retired; missing and unknown
+        statuses otherwise map to active. Archive-built indexes use the archive-level mark;
+        REST-built indexes use a property recorded in the stored item. A live call uses only a
+        property in that call's EVS response; no extra read or warning is made when it is absent.
+        `get_concept` and
+        `get_concepts` use the property for stage when include selects properties or semanticType,
+        but only properties includes it in the result. Hierarchy, neighborhood and cohort reads are
+        minimal and do not fetch it, so stage may differ from a detailed concept call when the
+        property is the only retirement evidence. Stage is absent when the source supplies no
+        active value, status, or deprecation marker, and on code-only and retired-code summary results
+      values: [retired, obsolete, deprecated, active]
       optional: true
       of: A8.1
     leaf:
@@ -223,7 +242,8 @@ node:
   title: The node record
   about: >-
     A concept reached by traversal, as get_concept_hierarchy and get_concept_neighborhood
-    return it, each concept once, with its status as the concept record carries it (A8.1). A
+    return it, each concept once, with its unchanged status and derived stage as the concept
+    record carries them (A8.1). A
     relation list names a neighbour by code and name only, so the tool reads the nodes of the
     last depth, which it follows no further, for their status: in batches at the minimal
     include, bounded by the node bound.
@@ -242,6 +262,11 @@ node:
       of: A8.1
     status:
       content: The platform's own status value, unchanged, where it publishes one
+      optional: true
+      of: A8.1
+    stage:
+      content: The derived lifecycle stage described on the concept record; it does not change active or status
+      values: [retired, obsolete, deprecated, active]
       optional: true
       of: A8.1
     leaf:

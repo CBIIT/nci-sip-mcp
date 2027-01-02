@@ -100,6 +100,11 @@ class RetiredCodeTest(ServerFixture):
         return result, opened
 
     def test_retired_code_retains_status_and_ordered_replacements_with_distinct_provenance(self):
+        """Given a code-only NCIt replacement,
+        when MCP returns the retired concept, then the replacement has no stage or extra read.
+        Regression gap: no result-boundary test guards code-only replacement records.
+        Interface: MCP resolve_retired_code and its two recorded HTTP responses.
+        """
         self.history.append(
             {
                 "code": "C1",
@@ -123,6 +128,10 @@ class RetiredCodeTest(ServerFixture):
         self.assertNotIn("upstream", first["provenance"])
         self.assertNotIn("attribution", first["provenance"])
         self.assertEqual(second["provenance"]["attribution"], "History licence")
+        self.assertNotIn("active", first)
+        self.assertNotIn("status", first)
+        self.assertNotIn("stage", first)
+        self.assertEqual(opened.call_count, 2)
         self.assertEqual(
             first["provenance"]["release"], {"terminology": "ncit", "identifier": "26.06e"}
         )

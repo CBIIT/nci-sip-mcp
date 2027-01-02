@@ -66,7 +66,12 @@ get_concept:
   items: ["."]
   values: {include: [synonyms, definitions, properties, semanticType]}
   not_offered: {include: [descendants]}
-  summary: One concept with the detail selected.
+  summary: >-
+    One concept with the detail selected, its unchanged active/status fields where supplied,
+    and its derived stage from active, status, or an `owl:deprecated=true` property in the EVS
+    response. That property contributes to stage only when include selects properties or
+    semanticType; only `properties` includes it in the result. No extra read or warning is made if EVS
+    omits it.
 get_concepts:
   title: Concept details in bulk
   group: evs
@@ -76,7 +81,13 @@ get_concepts:
   returns: "{ concepts[], missing[] }"
   items: ["concepts[]"]
   values: {include: [synonyms, definitions, properties, semanticType]}
-  summary: Many concepts in one platform call, with the detail selected. A code containing a comma is invalid in a batch; use get_concept for that code.
+  summary: >-
+    Many concepts in one platform call, with the detail selected, unchanged active/status fields
+    where supplied, and a derived stage from active, status, or an `owl:deprecated=true` property in
+    the EVS response. That property contributes to stage only when include selects properties or
+    semanticType; only `properties` includes it in the result. No extra read or warning is made if EVS
+    omits it.
+    A code containing a comma is invalid in a batch; use get_concept for that code.
 search_concepts:
   title: Terminology search
   group: evs
@@ -117,9 +128,17 @@ search_concepts:
     echo mismatch remains an error. The check is page-scoped, and totalKnown is not rescanned.
     An MCP first-page retry never changes its selected release; a replacement must still serve it.
     Search cannot leave retired concepts out: the platform offers no such selection, and each
-    result's active and status let a caller drop them itself. A semantic or hybrid result from an index built from a
-    release archive has no status when the file gives two or more status values; statuses then
-    lists them all in file order.
+    result's active and status let a caller drop them itself. Each concept includes a derived
+    stage, leaving active and status unchanged. An archive's top-level deprecation mark, a returned
+    `owl:deprecated=true` property in the EVS response, or Retired_Concept status means retired; Obsolete and Deprecated
+    statuses follow, then live active=false, otherwise stage is active where there is source evidence.
+    Archive-built indexes use the archive-level mark; REST-built indexes use a property recorded in
+    the stored item. Live search uses the property only when EVS returns it. Search does not request
+    properties specially; no extra read or warning is made when the property is absent, so a short
+    search hit may differ from a detailed concept read that requests properties or semantic type.
+    A semantic or hybrid
+    result from an index built from a release archive has no status when the file gives two or more
+    status values; statuses then lists them all in file order.
     Lexical and typeahead accept one property code/name with one exact propertyValue, and
     one NCIt subset code or the single * (belongs to at least one subset), conjoined with
     any text. query may be omitted only with both property and propertyValue. Property names
@@ -147,7 +166,10 @@ get_concept_hierarchy:
   requests: 200
   summary: >-
     A concept's parents, children or paths to the root, bounded. nodes holds the concepts
-    reached, not the one asked about, and limit is a page that the cursor continues.
+    reached, not the one asked about, with unchanged active/status fields and their derived stage
+    where supplied; limit is a page that the cursor continues. Traversal reads minimal records and
+    does not fetch properties, so a property-only deprecated mark does not affect its stage.
+    Its stage may differ from a detailed concept read that requests the property.
     pathsToRoot returns each path the platform gives in paths, the codes from the concept to
     the root in the platform's order, with each concept on them once in nodes; depth, limit
     and cursor do not apply to it.
@@ -189,7 +211,10 @@ get_concept_neighborhood:
   requests: 200
   summary: >-
     Bounded traversal across roles and associations with a budget per kind; nodes holds the
-    concept asked about at depth 0 and those reached, and maxNodes counts them all. edges holds
+    concept asked about at depth 0 and those reached, with unchanged active/status fields and
+    derived stage where supplied; maxNodes counts them all. The traversal does not fetch
+    properties, so its stage may differ from a detailed concept read when that property is the only marker.
+    edges holds
     an assertion once, as first reached, though the platform lists it at both concepts. Given,
     budgetPerKind bounds the nodes each kind adds; not given, the tool shares maxNodes among
     the kinds asked so that none present is starved, in a way of its own. Negative assertions
@@ -229,7 +254,8 @@ resolve_retired_code:
   summary: >-
     Whether a code is retired (active false, as the platform publishes it), its status, and
     what the platform names as replacing it: replacements is an empty list, present, where the
-    platform names none, retired or not.
+    platform names none, retired or not. This replacement summary omits derived stage; use a full
+    concept read for the complete record.
 list_relationships:
   title: Relationship types
   group: evs
@@ -588,7 +614,7 @@ expand_cohort:
   group: workflow
   inputs: (conceptCode, release?, maxDepth?, includeNegative?, maxNodes?)
   patterns: {release: *release, conceptCode: *ncit_code}
-  returns: "{ active, status?, codes[], excluded[excluded_code], edges[edge], truncation, provenance }"
+  returns: "{ active, status?, stage?, codes[], excluded[excluded_code], edges[edge], truncation, provenance }"
   items: ["edges[]", "excluded[]"]
   traversal: true
   defaults: {includeNegative: false}
@@ -598,7 +624,8 @@ expand_cohort:
   summary: >-
     The codes a cohort query should use: the concept itself and its descendants to maxDepth.
     active and status are those of the concept asked about, as the node record carries them, so a
-    retired concept shows as one.
+    retired concept shows as one. stage is derived from that minimal node read; it does not fetch
+    properties and can differ from a detailed concept read that requests properties or semantic type.
     A code an exclusion role of the concept asked about asserts is withheld from codes and
     listed in excluded with its assertion, unless includeNegative keeps it in codes (still
     listed), one excluded record per exclusion assertion. Only that code is withheld: its own

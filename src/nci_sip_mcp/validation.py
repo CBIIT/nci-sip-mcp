@@ -141,6 +141,7 @@ IndexedSearchMode = Literal["semantic", "hybrid"]
 PublicSearchMode = Literal["lexical", "typeahead", IndexedSearchMode]
 INDEXED_SEARCH_MODES = frozenset(get_args(IndexedSearchMode))
 RetiredSelection = Literal["include", "only"]
+ConceptStage = Literal["retired", "obsolete", "deprecated", "active"]
 RelationshipKind = Literal["role", "association"]
 Polarity = Literal["positive", "negative"]
 HierarchyDirection = Literal["parent", "child", "pathsToRoot"]

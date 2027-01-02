@@ -432,8 +432,10 @@ class CohortTest(WorkflowFixture):
             (retired["codes"], retired["active"], retired["status"]),
             (["C5"], False, "Retired_Concept"),
         )
+        self.assertEqual(retired["stage"], "retired")
         current = self.call("expand_cohort", conceptCode="C1")
         self.assertIs(current["active"], True)
+        self.assertEqual(current["stage"], "active")
         self.assertNotIn("status", current)
 
     def test_depth_cut_is_preserved(self):

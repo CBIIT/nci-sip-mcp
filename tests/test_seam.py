@@ -743,6 +743,12 @@ class CrossDomainQueryBoundaryTest(unittest.TestCase):
         self.assertEqual(self.hint, {"ttlMs": 3_600_000, "cacheScope": "public"})
 
     def test_unresolved_pv_explicit_release_keeps_public_cache_hint(self):
+        """Given a non-NCIt value with only a code reference,
+        when MCP resolve_stored_value returns conceptReference, then it stays code-only
+        without an EVS concept fetch. Regression: enriching references with NCIt stage would
+        invent metadata. Coverage gap: no caller-boundary check protected unresolved refs.
+        Interface: the public MCP resolve_stored_value result and EVS request log.
+        """
         self.api_element = primary_element(
             publicId="123",
             value="Male",
@@ -761,7 +767,11 @@ class CrossDomainQueryBoundaryTest(unittest.TestCase):
             result["conceptReference"],
             {"conceptCode": "C0009219", "terminology": "NCI_META_CUI"},
         )
+        self.assertNotIn("active", result["conceptReference"])
+        self.assertNotIn("status", result["conceptReference"])
+        self.assertNotIn("stage", result["conceptReference"])
         self.assertEqual(result["unresolvedReason"], "non_ncit_source")
+        self.assertEqual(self.evs.calls, [("get_terminologies", None, (False, None))])
         self.assertEqual(self.hint, {"ttlMs": 3_600_000, "cacheScope": "public"})
 
     def test_pv_identifier_validates_the_request_before_capability_refusal(self):

@@ -380,11 +380,27 @@ def _assert_search_page(result, recording, pin, mode, fixture):
     _assert_search_origins(content, recording, pin)
 
 
+def _expected_search_status(raw):
+    status = raw.get("conceptStatus")
+    return {"status": status} if isinstance(status, str) and status else {}
+
+
+def _expected_search_stage(raw):
+    status = raw.get("conceptStatus")
+    stages = {
+        "Retired_Concept": "retired",
+        "Obsolete_Concept": "obsolete",
+        "Deprecated_Concept": "deprecated",
+    }
+    known_stage = stages.get(status) if isinstance(status, str) else None
+    return known_stage or ("retired" if raw["active"] is False else "active")
+
+
 def _assert_search_projection(results, concepts):
     for result, raw in zip(results, concepts, strict=True):
         expected = {key: raw[key] for key in ("code", "terminology", "name", "active")}
-        if raw.get("conceptStatus") not in (None, ""):
-            expected["status"] = raw["conceptStatus"]
+        expected.update(_expected_search_status(raw))
+        expected["stage"] = _expected_search_stage(raw)
         if raw.get("leaf") is not None:
             expected["leaf"] = raw["leaf"]
         assert {
