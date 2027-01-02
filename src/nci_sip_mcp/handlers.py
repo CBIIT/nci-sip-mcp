@@ -524,8 +524,7 @@ def search(
     with no hit carries the `provenance` itself.
     An index-served concept whose stored retrieval time is missing, blank, nontext, date-only,
     zone-less or otherwise invalid is returned without `provenance.retrievedAt` and with a warning;
-    the server never assigns the time of this call. Live results carry a time-zone-aware
-    `retrievedAt`.
+    the server never assigns the time of this call.
     A first-page command-line search without a named release uses the active index when its turn
     begins; after an eligible failed attempt, its retry uses the index active then, even if the
     release changed.

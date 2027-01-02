@@ -383,7 +383,7 @@ A concept as a terminology tool returns it: these fields, status where the platf
 | `status` | The platform's own status value, unchanged, where it publishes one (from EVS: DEFAULT, Header_Concept, Retired_Concept, ...); absent when an index built from a release archive holds two or more status values for the concept (optional) | A8.1 |
 | `statuses` | Every status value of an index built from a release archive, in file order without duplicates, when the file gives two or more; status is then absent, since choosing one would be invented (optional) | A8.1 |
 | `leaf` | Whether the platform publishes the concept as a leaf of its hierarchy, its boolean unchanged; absent, never null, where the platform gives none (optional) | A4.1 |
-| `provenance` | The provenance record; `retrievedAt` may be absent for a cached concept whose stored time was missing, blank, or invalid, with the omission explained by the concept's warning. | A4.4 |
+| `provenance` | The provenance record; `retrievedAt` may be absent for an indexed concept whose stored time was missing, blank, or invalid, with the omission explained by the concept's warning. | A4.4 |
 | `warning` | A warning about this concept only, absent when the server has none to report (optional) | A8.1 |
 | `synonyms` | The platform's synonym entries, unchanged, when include selects them (optional) | get_concept |
 | `definitions` | The platform's definition entries, unchanged, when include selects them (optional) | get_concept |

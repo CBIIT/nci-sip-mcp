@@ -15,6 +15,8 @@ from .validation import (
     EdgeType,
     ErrorDetailKey,
     GraphConceptRole,
+    IndexProvenanceSource,
+    IndexServedBy,
     MatchedItemType,
     Polarity,
     ProvenanceSource,
@@ -161,8 +163,8 @@ class GraphProvenance(_ProvenanceFields):
 class IndexedConceptProvenance(TypedDict):
     """An indexed concept may omit an unusable stored retrieval time."""
 
-    source: ProvenanceSource
-    servedBy: ServedBy
+    source: IndexProvenanceSource
+    servedBy: IndexServedBy
     retrievedAt: NotRequired[str]
     correlationId: str
     sourceUri: NotRequired[str]
@@ -174,6 +176,9 @@ class IndexedConceptProvenance(TypedDict):
     member: NotRequired[str]
     sha256: NotRequired[str]
     release: ReleaseReference | RegistryReference
+
+
+type ConceptProvenance = Provenance | IndexedConceptProvenance
 
 
 class Mapset(TypedDict):
@@ -269,7 +274,7 @@ class ConceptResult(TypedDict):
     status: NotRequired[str]
     statuses: NotRequired[list[str]]
     evidence: dict[str, Any]
-    provenance: IndexedConceptProvenance
+    provenance: ConceptProvenance
     fallback: NotRequired[Fallback]
     warning: NotRequired[str]
 

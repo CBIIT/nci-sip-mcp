@@ -193,7 +193,7 @@ concept:
       of: A4.1
     provenance:
       content: >-
-        The provenance record; `retrievedAt` may be absent for a cached concept whose stored time
+        The provenance record; `retrievedAt` may be absent for an indexed concept whose stored time
         was missing, blank, or invalid, with the omission explained by the concept's warning.
       of: A4.4
     warning:

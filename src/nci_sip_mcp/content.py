@@ -529,9 +529,10 @@ def search_concepts(
     upstream. Pages include totalKnown and nextCursor; pass the cursor back unchanged. Lexical and
     typeahead keep EVS order without scores. Lexical matchedOn is the EVS highlight: matched text,
     not a field name; query terms are between `<em>` and `</em>`. Semantic/hybrid matchedOn names
-    the field; scores are query-local. Exact preferred names win ties. Lexical/typeahead hits and
-    empty pages name the exact URL in sourceUri with query, type, paging, status and filters. Other
-    tool URIs are unchanged; cursors bind exact filters and preserve values as supplied.
+    the field; scores are query-local. Exact preferred names win ties. Indexed hits may omit
+    `provenance.retrievedAt` for unusable stored times with a warning; live EVS hits require it.
+    Lexical/typeahead hits and empty pages name sourceUri with query, type, paging, status, filters.
+    Other tool URIs are unchanged; cursors bind exact filters and preserve values as supplied.
 
     With retired="only", a returned concept whose status and active flag disagree stays in the
     page with both values unchanged and a warning on that concept. The response-level status echo

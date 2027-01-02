@@ -155,6 +155,8 @@ ProvenanceSource = Literal[
     "evs_rest", "evs_fhir", "evs_index", "cadsr_rest", "cadsr_export", "ssis_facade", "ssis_sparql"
 ]
 ServedBy = Literal["live", "cache", "index", "fixture"]
+IndexProvenanceSource = Literal["evs_index"]
+IndexServedBy = Literal["index"]
 DataElementInclude = Literal[
     "permissibleValues",
     "valueDomain",
