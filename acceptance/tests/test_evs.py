@@ -380,11 +380,45 @@ def _assert_search_page(result, recording, pin, mode, fixture):
     _assert_search_origins(content, recording, pin)
 
 
+def _expected_search_status(raw):
+    status = raw.get("conceptStatus")
+    statuses = raw.get("statuses")
+    if isinstance(status, str) and status:
+        return {"status": status}
+    if not isinstance(statuses, list):
+        return {}
+    match statuses:
+        case [str(only)]:
+            return {"status": only}
+        case [str(), str(), *_]:
+            return {"statuses": statuses}
+        case _:
+            return {}
+
+
+def _expected_search_stage(raw):
+    status = raw.get("conceptStatus")
+    statuses = raw.get("statuses")
+    status_values = ([status] if isinstance(status, str) else []) + (
+        statuses if isinstance(statuses, list) else []
+    )
+    if raw.get("deprecated") is True:
+        return "retired"
+    for status_name, stage in (
+        ("Retired_Concept", "retired"),
+        ("Obsolete_Concept", "obsolete"),
+        ("Deprecated_Concept", "deprecated"),
+    ):
+        if status_name in status_values:
+            return stage
+    return "retired" if raw["active"] is False else "active"
+
+
 def _assert_search_projection(results, concepts):
     for result, raw in zip(results, concepts, strict=True):
         expected = {key: raw[key] for key in ("code", "terminology", "name", "active")}
-        if raw.get("conceptStatus") not in (None, ""):
-            expected["status"] = raw["conceptStatus"]
+        expected.update(_expected_search_status(raw))
+        expected["stage"] = _expected_search_stage(raw)
         if raw.get("leaf") is not None:
             expected["leaf"] = raw["leaf"]
         assert {
