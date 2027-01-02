@@ -57,6 +57,7 @@ class CiCostTest(unittest.TestCase):
             runners,
             {
                 "acceptance-live.yml": {"acceptance-live": "ubuntu-24.04"},
+                "automatic-review.yml": {"automatic-review": "ubuntu-24.04"},
                 "aws-audit.yml": {"aws-audit": "ubuntu-24.04"},
                 "audit.yml": {
                     "changes": "ubuntu-24.04",

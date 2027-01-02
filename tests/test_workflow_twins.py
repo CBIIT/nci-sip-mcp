@@ -15,6 +15,7 @@ CONDITIONS = {
     "always()": True,
     "github.event_name == 'pull_request'": True,
     "github.event_name == 'pull_request' && github.base_ref == 'main'": True,
+    "github.event.pull_request.draft == false": True,
     "${{ !cancelled() }}": True,
     "github.event_name != 'pull_request' || needs.changes.outputs.image == 'true'": True,
     "github.event_name != 'push' && needs.changes.outputs.aws != 'false'": True,

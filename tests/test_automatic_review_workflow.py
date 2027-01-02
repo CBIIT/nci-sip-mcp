@@ -13,16 +13,22 @@ from fakes import workflow_yaml
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
 JOB_NAME = "Automatic review finished"
-REVIEWER = "copilot-pull-request-reviewer"
+REVIEWER = "copilot-pull-request-reviewer[bot]"
 HEAD = "current-head-sha"
 
 
-def review(commit_id, body="Looks good", login=REVIEWER):
+def review(
+    commit_id,
+    body="Looks good",
+    login=REVIEWER,
+    submitted_at="2027-01-01T00:00:00Z",
+):
     return {
         "user": {"login": login},
         "commit_id": commit_id,
         "body": body,
         "state": "COMMENTED",
+        "submitted_at": submitted_at,
     }
 
 
@@ -233,6 +239,91 @@ class AutomaticReviewWorkflowTest(unittest.TestCase):
         )
         self.assertEqual(routes.count("head"), 5, "The live PR head must be read for every poll")
         self.assertEqual(waits, [["60"], ["60"], ["60"], ["60"]])
+
+    def test_refusal_bodies_are_ignored_but_ordinary_error_wording_is_accepted(self):
+        _, _, job = workflow_and_job(self)
+        snapshots = [
+            [review(HEAD, "Copilot wasn't able to review any files in this pull request.")],
+            [review(HEAD, "Copilot encountered an error. Please try again.")],
+            [
+                review(
+                    HEAD,
+                    "Approval recommended. The CLI now prints error: before each message.",
+                )
+            ],
+        ]
+        result, gh_calls, waits = run_workflow_script(run_step(self, job), responses=snapshots)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        routes = [call["route"] for call in gh_calls]
+        self.assertEqual(routes.count("reviews"), 3)
+        self.assertEqual(routes.count("head"), 3)
+        self.assertEqual(waits, [["60"], ["60"]])
+
+    def test_bare_reviewer_login_is_not_the_copilot_bot(self):
+        _, _, job = workflow_and_job(self)
+        snapshots = [
+            [review(HEAD, login="copilot-pull-request-reviewer")],
+            [review(HEAD)],
+        ]
+        result, gh_calls, waits = run_workflow_script(run_step(self, job), responses=snapshots)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        routes = [call["route"] for call in gh_calls]
+        self.assertEqual(routes.count("reviews"), 2)
+        self.assertEqual(routes.count("head"), 2)
+        self.assertEqual(waits, [["60"]])
+
+    def test_latest_same_head_review_wins_even_when_submitted_at_order_differs_from_api_order(self):
+        _, _, job = workflow_and_job(self)
+        earlier = "2027-01-01T00:00:00Z"
+        later = "2027-01-02T00:00:00Z"
+        cases = (
+            (
+                "later approval supersedes refusal",
+                [
+                    review(
+                        HEAD,
+                        "Approval recommended.",
+                        submitted_at=later,
+                    ),
+                    review(
+                        HEAD,
+                        "Copilot encountered an error. Please try again.",
+                        submitted_at=earlier,
+                    ),
+                ],
+                True,
+            ),
+            (
+                "later refusal supersedes approval",
+                [
+                    review(HEAD, "Approval recommended.", submitted_at=earlier),
+                    review(
+                        HEAD,
+                        "Copilot wasn't able to review any files in this pull request.",
+                        submitted_at=later,
+                    ),
+                ],
+                False,
+            ),
+        )
+        script = run_step(self, job)
+        for name, reviews, should_pass in cases:
+            with self.subTest(case=name):
+                result, gh_calls, waits = run_workflow_script(script, responses=[reviews])
+                if should_pass:
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                else:
+                    self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                routes = [call["route"] for call in gh_calls]
+                self.assertEqual(routes.count("head"), routes.count("reviews"))
+                if should_pass:
+                    self.assertEqual(routes.count("reviews"), 1)
+                    self.assertEqual(waits, [])
+                else:
+                    self.assertTrue(waits)
+                    self.assertEqual({wait[0] for wait in waits}, {"60"})
+                    self.assertLessEqual(sum(int(wait[0]) for wait in waits), 40 * 60)
+                    assert_action_sentence(self, result.stdout + result.stderr)
 
     def test_old_event_head_review_does_not_pass_against_the_new_live_pr_head(self):
         _, _, job = workflow_and_job(self)
