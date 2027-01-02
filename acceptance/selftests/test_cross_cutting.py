@@ -2,6 +2,7 @@
 defect (compliant_server.py)."""
 
 import ast
+from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 
 import pytest
@@ -32,6 +33,7 @@ DEFECTS = [
     ("list-result", "test_a_result_is_an_object"),
     ("no-served-by", "test_every_item_carries_its_provenance"),
     ("bad-timestamp", "test_every_item_carries_its_provenance"),
+    ("bad-timestamp", "test_semantic_and_hybrid_results_have_usable_retrieval_times"),
     ("no-polarity", "test_an_item_reached_by_traversal_says_how"),
     ("nothing-reached", "test_an_item_reached_by_traversal_says_how"),
     ("prefixed-code", CODES),
@@ -151,6 +153,51 @@ def test_every_cross_cutting_test_is_a_function_of_the_file_and_in_one_chunk():
     chunked = [test for chunk in range(CHUNKS) for test in FUNCTIONS[chunk::CHUNKS]]
 
     assert sorted(named) == sorted(FUNCTIONS) == sorted(chunked)
+
+
+def test_x7_checker_accepts_any_nonempty_warning_for_an_indexed_search_item():
+    """Given an indexed search result without retrievedAt,
+    When the X-7 acceptance checker sees a nonempty warning,
+    Then it accepts that exception without requiring one exact sentence.
+
+    A regression could reject a valid warning merely because its wording differs. Existing
+    acceptance coverage checks synthetic cases inside the live suite rather than a checker
+    contract; this exercises the real X-7 retrieval-time predicate from the suite module.
+    """
+    spec = spec_from_file_location("crosscutting_checker", SUITE / "test_crosscutting.py")
+    assert spec is not None and spec.loader is not None
+    checker = module_from_spec(spec)
+    spec.loader.exec_module(checker)
+
+    index_provenance = {"source": "evs_index", "servedBy": "index"}
+    assert checker._has_valid_retrieval_time(
+        {"warning": "The indexed source did not retain a retrieval timestamp."},
+        index_provenance,
+        "search_concepts",
+        "results[].concept",
+        "semantic",
+    )
+    assert not checker._has_valid_retrieval_time(
+        {"warning": ""},
+        index_provenance,
+        "search_concepts",
+        "results[].concept",
+        "semantic",
+    )
+    assert not checker._has_valid_retrieval_time(
+        {"warning": "The indexed source did not retain a retrieval timestamp."},
+        {"source": "evs_rest", "servedBy": "live"},
+        "search_concepts",
+        "results[].concept",
+        "semantic",
+    )
+    assert not checker._has_valid_retrieval_time(
+        {"warning": "The indexed source did not retain a retrieval timestamp."},
+        index_provenance,
+        "search_concepts",
+        "results[].concept",
+        "lexical",
+    )
 
 
 # The functions in as many nested runs as the self-tests have workers over all shards (three
