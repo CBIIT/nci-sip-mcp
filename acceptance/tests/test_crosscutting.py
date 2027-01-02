@@ -44,6 +44,9 @@ REACHED = ("relationship", "direction", "polarity")
 # The bare form NCIt publishes its codes in (A1.2: C4817); other terminologies are held only to
 # carry no URI, since some publish punctuation in their codes (HGNC:3508, ICD-O-3 8001/3).
 BARE = {"ncit": re.compile(r"[A-Z][0-9]+")}
+MISSING_RETRIEVAL_WARNING = (
+    "The stored retrieval time is missing, blank, or invalid; no time was substituted."
+)
 
 
 def _per_tool(names, scenario=None, *, live=()):
@@ -161,9 +164,6 @@ def test_every_item_carries_its_provenance(tools, pinned, name):
     result = _call(tools, pinned, name)
     original = _checked_provenances(result, name)
     if name == "search_concepts":
-        missing_time_warning = (
-            "The stored retrieval time is missing, blank, or invalid; no time was substituted."
-        )
         missing_time_provenance = {
             "release": {"terminology": "ncit", "identifier": "26.06e"},
             "source": "evs_index",
@@ -177,7 +177,7 @@ def test_every_item_carries_its_provenance(tools, pinned, name):
                     {
                         "concept": {
                             "provenance": missing_time_provenance,
-                            "warning": missing_time_warning,
+                            "warning": MISSING_RETRIEVAL_WARNING,
                         }
                     }
                 ]
@@ -193,6 +193,20 @@ def test_every_item_carries_its_provenance(tools, pinned, name):
         with pytest.raises(AssertionError):
             _checked_provenances(disallowed_result, name)
 
+        lexical_index_label = {
+            "release": {"terminology": "ncit", "identifier": "26.06e"},
+            "source": "evs_index",
+            "servedBy": "index",
+            "retrievedAt": "2026-10-01T00:00:00Z",
+            "correlationId": "x7-lexical-index-label",
+        }
+        falsely_labeled_lexical_result = SimpleNamespace(
+            is_error=False,
+            content={"results": [{"concept": {"provenance": lexical_index_label}}]},
+        )
+        with pytest.raises(AssertionError):
+            _checked_provenances(falsely_labeled_lexical_result, name)
+
     correlation = "acceptance-provenance-repeat"
     repeated = _checked_provenances(
         _call(tools, pinned, name, meta={"correlationId": correlation}), name
@@ -205,24 +219,49 @@ def test_every_item_carries_its_provenance(tools, pinned, name):
 def _checked_provenances(result, name):
     assert not result.is_error, result.content
     mapset = name in {"list_mapsets", "list_mapset_entries"}
-    carried = set(CARRIED) - ({"release"} if mapset else set())
+    carried = set(CARRIED) - ({"release"} if mapset else set()) - {"retrievedAt"}
     found = []
     for path in TOOLS[name]["items"]:
         for item in items_at(result.content, path):
             provenance = provenance_of(item)
             assert wrong_fields(provenance, carried) == []
+            assert _has_valid_retrieval_time(item, provenance, name, path)
             if mapset:
                 assert "release" not in provenance
-            assert is_timestamp(provenance.get("retrievedAt"))
             assert (
                 wrong_origin(
-                    provenance, uri=True, origin=path not in CALLS[name].get("originless", [])
+                    provenance,
+                    uri=not _is_index_concept(name, path, provenance),
+                    origin=(
+                        not _is_index_concept(name, path, provenance)
+                        and path not in CALLS[name].get("originless", [])
+                    ),
                 )
                 == []
             )
             found.append(provenance)
     assert found, "the call must return items to test their provenance"
     return found
+
+
+def _has_valid_retrieval_time(item, provenance, name, path):
+    if "retrievedAt" in provenance:
+        return is_timestamp(provenance["retrievedAt"])
+    warning = item.get("warning", "")
+    return (
+        _is_index_concept(name, path, provenance)
+        and isinstance(warning, str)
+        and MISSING_RETRIEVAL_WARNING in warning
+    )
+
+
+def _is_index_concept(name, path, provenance):
+    return (
+        name == "search_concepts"
+        and path == "results[].concept"
+        and provenance.get("source") == "evs_index"
+        and provenance.get("servedBy") == "index"
+    )
 
 
 def _origins(provenances):
