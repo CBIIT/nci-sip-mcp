@@ -40,7 +40,7 @@ jobs:
           pr_endpoint="repos/$GITHUB_REPOSITORY/pulls/$pr_number"
           reviews_endpoint="$pr_endpoint/reviews"
           reviewer='copilot-pull-request-reviewer[bot]'
-          refusal_pattern='\A[[:space:]]*(?:<!--(?:(?!-->).)*-->[[:space:]]*)*(?:error:|(?:(copilot|i)[[:space:]]+)(?:encountered an error|wasn.t able to review|was not able to review|was unable to review|unable to (?:review|complete)|couldn.t (?:review|complete)|could not (?:review|complete)|cannot (?:review|complete)|can.t (?:review|complete)|failed to (?:review|complete)|review failed|review (?:was )?(?:refused|declined)|refusal to review))'
+          verdict_pattern='\A[[:space:]]*(?:<!--(?:(?!-->).)*-->[[:space:]]*)*###[ \t]+[🔴🟠🟡🟢🔵🟣🟤⚫⚪][ \t]+\S'
           max_polls=40
           if [[ "$author" == 'dependabot[bot]' ]]; then
             max_polls=1
@@ -58,7 +58,7 @@ jobs:
             usable=$(jq -r \
               --arg reviewer "$reviewer" \
               --arg head "$live_head" \
-              --arg refusal "$refusal_pattern" '
+              --arg verdict "$verdict_pattern" '
                 [ .[]
                   | select(.user.login? == $reviewer and .commit_id? == $head)
                   | {
@@ -72,7 +72,7 @@ jobs:
                 | if . == null then false
                   else
                     (.state == "APPROVED" or .state == "COMMENTED" or .state == "CHANGES_REQUESTED")
-                    and ((.body | test($refusal; "ip")) | not)
+                    and (.body | test($verdict; "p"))
                   end
               ' <<<"$reviews" 2>/dev/null) ||
               fail 'GitHub returned unusable review data; check the API response and rerun.'
@@ -83,7 +83,7 @@ jobs:
             fi
 
             if [[ "$author" == 'dependabot[bot]' ]]; then
-              fail 'No completed Copilot review matches the live Dependabot head. Request a Copilot review, then rerun this check after it is recorded.'
+              fail 'No completed review in a known form; if Copilot has changed its texts, adapt the pattern in this workflow. Request a Copilot review, then rerun this check after it is recorded.'
             fi
 
             if [[ "$poll" -lt "$max_polls" ]]; then
@@ -91,4 +91,4 @@ jobs:
             fi
           done
 
-          fail 'No completed Copilot review matches the live pull-request head after 40 minutes. Request a Copilot review, then rerun this check after it is recorded.'
+          fail 'No completed review in a known form; if Copilot has changed its texts, adapt the pattern in this workflow. After 40 minutes, request a Copilot review and rerun this check.'
