@@ -15,11 +15,15 @@ WORKFLOWS = ROOT / ".github" / "workflows"
 JOB_NAME = "Automatic review finished"
 REVIEWER = "copilot-pull-request-reviewer[bot]"
 HEAD = "current-head-sha"
+KNOWN_REVIEW_GUIDANCE = (
+    "no completed review in a known form; if Copilot has changed its texts, "
+    "adapt the pattern in this workflow"
+)
 
 
 def review(
     commit_id,
-    body="Looks good",
+    body="### 🟢 Approval recommended",
     login=REVIEWER,
     submitted_at="2027-01-01T00:00:00Z",
     state="COMMENTED",
@@ -154,7 +158,9 @@ def run_workflow_script(
             "        pages = json.loads(os.environ['GH_REVIEW_PAGES'])\n"
             "        if pages:\n"
             "            if '--paginate' in arguments:\n"
-            "                selected = [item for page in pages for item in page]\n"
+            "                for page in pages:\n"
+            "                    print(json.dumps(page))\n"
+            "                raise SystemExit(0)\n"
             "            else:\n"
             "                selected = pages[0]\n"
             "        else:\n"
@@ -327,19 +333,19 @@ class AutomaticReviewWorkflowTest(unittest.TestCase):
             with self.subTest(state=state):
                 result, gh_calls, waits = run_workflow_script(
                     script,
-                    responses=[[review(HEAD, "Review recorded.", state=state)]],
+                    responses=[[review(HEAD, "### 🟢 Approval recommended", state=state)]],
                 )
 
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertEqual([call["route"] for call in gh_calls], ["head", "reviews"])
                 self.assertEqual(waits, [])
 
-    def test_only_a_non_refusal_review_on_the_live_head_completes_the_check(self):
+    def test_only_a_verdict_review_from_copilot_on_the_live_head_completes_the_check(self):
         _, _, job = workflow_and_job(self)
         script = run_step(self, job)
         snapshots = [
             [review("previous-head-sha"), review(HEAD, login="another-reviewer")],
-            [review(HEAD, "Error: unable to complete this review")],
+            [review(HEAD, "Looks good. This change improves the retry behavior.")],
             [review(HEAD)],
         ]
         result, gh_calls, waits = run_workflow_script(script, responses=snapshots)
@@ -348,60 +354,51 @@ class AutomaticReviewWorkflowTest(unittest.TestCase):
         self.assertEqual(
             routes.count("reviews"),
             3,
-            "Stale, non-Copilot, and refusal reviews must not finish the check",
+            "Stale, non-Copilot, and verdict-free reviews must not finish the check",
         )
         self.assertEqual(routes.count("head"), 3, "The live PR head must be read for every poll")
         self.assertEqual(waits, [["60"], ["60"]])
 
-    def test_refusal_bodies_are_ignored_but_ordinary_error_wording_is_accepted(self):
+    def test_only_a_first_line_colored_verdict_completes_the_check(self):
         _, _, job = workflow_and_job(self)
-        refusal_bodies = [
-            "Error: unable to complete this review",
-            "<!-- ccr-overview-v2 -->\n \t\nError: unable to complete this review",
-            (
-                "<!-- ccr-overview-v2\n"
-                "review metadata spans multiple lines\n"
-                "-->\nError: unable to complete this review"
-            ),
-            "Copilot encountered an error. Please try again.",
-            "Copilot encountered an error and was unable to review this pull request.",
-            "Copilot wasn't able to review any files in this pull request.",
-            "Copilot wasn’t able to review any files in this pull request.",  # noqa: RUF001
-            "Copilot was unable to review this pull request.",
-            "I encountered an error and was unable to review this pull request.",
-            "I wasn't able to review any files in this pull request.",
-            "I was unable to review this pull request.",
-        ]
-        accepted_bodies = [
-            "Adds a retry when uploads failed to complete.",
-            "The poller now reports that the job could not complete in time.",
-            "Handles the case where EVS encountered an error and returns it unchanged.",
-            "This PR rejects users who cannot review a form.",
-            "Records when an automatic review failed or was refused.",
-            "The maintainer encountered an error and was unable to review this pull request.",
-            "The maintainer wasn't able to review any files in this pull request.",
-            "The maintainer was unable to review this pull request.",
-            (
-                "Changes look good.\n\nFor context, an earlier attempt said: "
-                "Copilot was unable to review this pull request."
-            ),
-            (
-                "<!-- ccr-overview-v2 -->\n \t\nChanges look good.\n\nFor context, "
-                "an earlier attempt said: Copilot was unable to review this pull request."
-            ),
-            (
-                "<!-- ccr-overview-v2 --> Looks good "
-                "<!-- later review context --> Error: unable to complete this review"
-            ),
-        ]
         script = run_step(self, job)
-        for body in refusal_bodies:
-            with self.subTest(refusal_body=body):
+        accepted_bodies = [
+            "### 🟡 Changes recommended",
+            "### 🟢 Approval recommended",
+            "### 🔵 Needs a closer look",
+            "### 🔴 Review blocked",
+            " \t\n<!-- ccr-overview-v2 -->\n  ### 🟢 Approval recommended",
+            (
+                "### 🟢 Approval recommended\n\nFor context, an earlier attempt said: "
+                "Error: unable to complete this review"
+            ),
+        ]
+        for body in accepted_bodies:
+            with self.subTest(accepted_body=body):
+                result, gh_calls, waits = run_workflow_script(
+                    script,
+                    responses=[[review(HEAD, body)]],
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                routes = [call["route"] for call in gh_calls]
+                self.assertEqual(routes.count("reviews"), 1)
+                self.assertEqual(routes.count("head"), 1)
+                self.assertEqual(waits, [])
+
+        rejected_bodies = [
+            "Looks good. This change improves retry behavior.",
+            "Error: unable to complete this review",
+            "<!-- ccr-overview-v2 -->\nError: unable to complete this review",
+            "## Pull request overview\nError: unable to complete this review",
+            "",
+        ]
+        for body in rejected_bodies:
+            with self.subTest(rejected_body=body):
                 result, gh_calls, waits = run_workflow_script(
                     script,
                     responses=[
                         [review(HEAD, body)],
-                        [review(HEAD, "Approval recommended.")],
+                        [review(HEAD, "### 🟢 Approval recommended")],
                     ],
                 )
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -409,25 +406,6 @@ class AutomaticReviewWorkflowTest(unittest.TestCase):
                 self.assertEqual(routes.count("reviews"), 2)
                 self.assertEqual(routes.count("head"), 2)
                 self.assertEqual(waits, [["60"]])
-
-        ordinary_error = "Approval recommended. The CLI now prints error: before each message."
-        result, gh_calls, waits = run_workflow_script(
-            script, responses=[[review(HEAD, ordinary_error)]]
-        )
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual([call["route"] for call in gh_calls], ["head", "reviews"])
-        self.assertEqual(waits, [])
-
-        for body in accepted_bodies:
-            with self.subTest(accepted_body=body):
-                result, gh_calls, waits = run_workflow_script(
-                    script, responses=[[review(HEAD, body)]]
-                )
-                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                routes = [call["route"] for call in gh_calls]
-                self.assertEqual(routes.count("reviews"), 1)
-                self.assertEqual(routes.count("head"), 1)
-                self.assertEqual(waits, [])
 
     def test_matching_review_on_second_page_is_found_only_when_reviews_are_paginated(self):
         _, _, job = workflow_and_job(self)
@@ -479,28 +457,28 @@ class AutomaticReviewWorkflowTest(unittest.TestCase):
         later = "2027-01-02T00:00:00Z"
         cases = (
             (
-                "later approval supersedes refusal",
+                "later approval supersedes verdict-free review",
                 [
                     review(
                         HEAD,
-                        "Approval recommended.",
+                        "### 🟢 Approval recommended",
                         submitted_at=later,
                     ),
                     review(
                         HEAD,
-                        "Copilot encountered an error. Please try again.",
+                        "This review has no verdict heading.",
                         submitted_at=earlier,
                     ),
                 ],
                 True,
             ),
             (
-                "later refusal supersedes approval",
+                "later verdict-free review supersedes approval",
                 [
-                    review(HEAD, "Approval recommended.", submitted_at=earlier),
+                    review(HEAD, "### 🟢 Approval recommended", submitted_at=earlier),
                     review(
                         HEAD,
-                        "Copilot wasn't able to review any files in this pull request.",
+                        "This review has no verdict heading.",
                         submitted_at=later,
                     ),
                 ],
@@ -549,6 +527,13 @@ class AutomaticReviewWorkflowTest(unittest.TestCase):
         self.assertEqual(routes.count("head"), 3)
         self.assertEqual(waits, [["60"], ["60"]])
         assert_action_sentence(self, result.stdout + result.stderr)
+        self.assertRegex(
+            result.stdout + result.stderr,
+            re.compile(
+                re.escape(KNOWN_REVIEW_GUIDANCE),
+                re.IGNORECASE,
+            ),
+        )
 
     def test_dependabot_without_an_exact_head_review_fails_fast_with_request_instructions(self):
         _, _, job = workflow_and_job(self)
@@ -565,6 +550,13 @@ class AutomaticReviewWorkflowTest(unittest.TestCase):
             waits, [], "Dependabot must not wait for a review that cannot be requested"
         )
         output = result.stdout + result.stderr
+        self.assertRegex(
+            output,
+            re.compile(
+                re.escape(KNOWN_REVIEW_GUIDANCE),
+                re.IGNORECASE,
+            ),
+        )
         self.assertRegex(output, r"(?i)request a Copilot review")
         self.assertRegex(output, r"(?i)rerun .*after .*record")
 
