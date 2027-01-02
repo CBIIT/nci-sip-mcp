@@ -183,7 +183,7 @@ def test_every_item_carries_its_provenance(tools, pinned, name):
                 ]
             },
         )
-        allowed = _checked_provenances(allowed_result, name)
+        allowed = _checked_provenances(allowed_result, name, mode="semantic")
         assert allowed[0].get("retrievedAt") is None
 
         disallowed_result = SimpleNamespace(
@@ -191,7 +191,7 @@ def test_every_item_carries_its_provenance(tools, pinned, name):
             content={"results": [{"concept": {"provenance": missing_time_provenance}}]},
         )
         with pytest.raises(AssertionError):
-            _checked_provenances(disallowed_result, name)
+            _checked_provenances(disallowed_result, name, mode="semantic")
 
         lexical_index_label = {
             "release": {"terminology": "ncit", "identifier": "26.06e"},
@@ -216,26 +216,25 @@ def test_every_item_carries_its_provenance(tools, pinned, name):
     assert _origins(repeated) == _origins(original)
 
 
-def _checked_provenances(result, name):
+def _checked_provenances(result, name, *, mode=None):
     assert not result.is_error, result.content
     mapset = name in {"list_mapsets", "list_mapset_entries"}
     carried = set(CARRIED) - ({"release"} if mapset else set()) - {"retrievedAt"}
+    requested_mode = mode if mode is not None else CALLS[name].get("arguments", {}).get("mode")
     found = []
     for path in TOOLS[name]["items"]:
         for item in items_at(result.content, path):
             provenance = provenance_of(item)
             assert wrong_fields(provenance, carried) == []
-            assert _has_valid_retrieval_time(item, provenance, name, path)
+            assert _has_valid_retrieval_time(item, provenance, name, path, requested_mode)
             if mapset:
                 assert "release" not in provenance
+            indexed_concept = _is_index_concept(name, path, provenance, requested_mode)
             assert (
                 wrong_origin(
                     provenance,
-                    uri=not _is_index_concept(name, path, provenance),
-                    origin=(
-                        not _is_index_concept(name, path, provenance)
-                        and path not in CALLS[name].get("originless", [])
-                    ),
+                    uri=not indexed_concept,
+                    origin=not indexed_concept and path not in CALLS[name].get("originless", []),
                 )
                 == []
             )
@@ -244,21 +243,22 @@ def _checked_provenances(result, name):
     return found
 
 
-def _has_valid_retrieval_time(item, provenance, name, path):
+def _has_valid_retrieval_time(item, provenance, name, path, mode):
     if "retrievedAt" in provenance:
         return is_timestamp(provenance["retrievedAt"])
     warning = item.get("warning", "")
     return (
-        _is_index_concept(name, path, provenance)
+        _is_index_concept(name, path, provenance, mode)
         and isinstance(warning, str)
         and MISSING_RETRIEVAL_WARNING in warning
     )
 
 
-def _is_index_concept(name, path, provenance):
+def _is_index_concept(name, path, provenance, mode):
     return (
         name == "search_concepts"
         and path == "results[].concept"
+        and mode in {"semantic", "hybrid"}
         and provenance.get("source") == "evs_index"
         and provenance.get("servedBy") == "index"
     )
