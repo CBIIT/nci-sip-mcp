@@ -624,12 +624,13 @@ snapshots in the same transaction and deletes them after the commit. Distributio
 2. Both callers use `IndexPort.search_page`. `LocalIndexAdapter` validates the search and
    converts records. A first page selects the active build when it obtains the search turn and
    verifies the returned manifest. A cursor continuation remains bound to its cursor's build.
-   If an unpinned command-line search sees the release change while it waits, it uses the active
-   release at its turn. A first-page engine-state failure caused by a same-release build
-   replacement retries once on that replacement. The package verifies the embedding model and that the build was admitted, and
-   counts the rows of a build before its first use by a handle. Each returned concept must hold an
-   EVS payload of the manifest's terminology and release. Package events reach audit through an
-   injected callback.
+    An unpinned command-line search uses the release active when its turn begins and, after an
+    eligible failed first attempt, retries on the index active at retry even if the release changed.
+    An MCP search stays pinned to its selected release; an eligible failure retries only on a
+    replacement that serves that release, or reports a release mismatch. The package verifies the embedding model and that the build
+    was admitted. It counts build rows before a handle first uses them. Each returned concept must
+    hold an EVS payload of the manifest's terminology and release. Package events reach audit
+    through an injected callback.
 3. BM25 scores come from SQLite FTS5 without a candidate cap, over the first 64 words of the
    query. The package splits texts and queries into words itself. Vector search is exact: it
    scans every vector of the build. No vector matrix is cached.

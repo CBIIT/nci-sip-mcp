@@ -535,12 +535,11 @@ def search_concepts(
 
     With retired="only", a returned concept whose status and active flag disagree stays in the
     page with both values unchanged and a warning on that concept. The response-level status echo
-    still must match the pinned request. A first-page search uses a replacement build of the same
-    release when its turn begins; a persistent engine failure remains an error after one retry.
-    An implicit release resolved for an MCP call remains pinned while that call waits. If the
-    active index does not hold it, release_mismatch advises restarting with a served release or
-    having the operator rebuild and activate the requested release.
-    The command-line search without a release uses the index active at its turn.
+    still must match the pinned request. A first-page MCP search stays pinned to its selected
+    release while queued and retries once only on a replacement that serves it; another release
+    returns release_mismatch with served-release or operator-rebuild guidance. A command-line
+    search without a release starts on the active index and, after an eligible failed attempt,
+    retries on the index active then, even if its release changed.
     Text beyond maxLength is invalid_request, never shortened. The encoded request-target ceiling is
     7,000 bytes including filters and pins. Local lexical scoring uses the first 64 tokens; vectors
     use the whole text.

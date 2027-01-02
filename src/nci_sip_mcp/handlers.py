@@ -525,8 +525,9 @@ def search(
     A stored record with missing, blank, or invalid retrieval time is returned without
     `provenance.retrievedAt`
     and with a warning on that concept; the server never assigns the time of this call.
-    A first-page command-line search with no named release uses the active index when its turn
-    begins.
+    A first-page command-line search without a named release uses the active index when its turn
+    begins; after an eligible failed attempt, its retry uses the index active then, even if the
+    release changed.
     `truncation` is `{occurred: false}` unless `limit` left scored concepts
     out; it then names the `results` bound and how many were `omitted`,
     `exact` where that is a count and not a lower bound."""
