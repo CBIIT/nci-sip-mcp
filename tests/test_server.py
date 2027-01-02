@@ -363,6 +363,54 @@ class ServerFixture(MCPSessionTestCase):
 
 
 class ConceptStageTest(ServerFixture):
+    def test_live_deprecation_property_marks_concept_retired_without_changing_source_fields(self):
+        """Given live EVS includes owl:deprecated=true on an active DEFAULT concept,
+        when MCP get_concept requests properties, then stage is retired while active, status,
+        and the property remain unchanged. Regression: deriving stage only from status/active
+        misses this EVS retirement signal. Coverage gap: no caller-boundary test covered this
+        live property. Interface: public MCP get_concept backed by include-aware FakeEVS.
+        """
+        deprecated = [{"code": "owl:deprecated", "type": "deprecated", "value": "true"}]
+        self.evs.concepts = {
+            "C900008": concept(
+                "C900008", active=True, conceptStatus="DEFAULT", properties=deprecated
+            ),
+        }
+
+        failed, result = self.call("get_concept", code="C900008", include=["properties"])
+
+        self.assertFalse(failed, result)
+        self.assertEqual(result.get("stage"), "retired")
+        self.assertIs(result["active"], True)
+        self.assertEqual(result["status"], "DEFAULT")
+        self.assertEqual(result["properties"], deprecated)
+        self.assertNotIn("warning", result)
+        self.assertEqual(self.evs.calls, [("get_concept", "ncit_26.06e", "C900008")])
+        self.assertEqual(self.evs.includes, ["minimal,properties"])
+
+    def test_missing_live_properties_fall_back_to_status_and_active_without_an_extra_read(self):
+        """Given live EVS omits properties for an active DEFAULT concept,
+        when MCP get_concept requests properties, then stage falls back to active, source fields
+        stay unchanged, and no warning or second EVS read is added. Regression: attempting to
+        rediscover an absent property could add reads or a false warning. Coverage gap: no
+        caller-boundary control exercised absent properties with properties requested.
+        Interface: public MCP get_concept backed by include-aware FakeEVS.
+        """
+        self.evs.concepts = {
+            "C900009": concept("C900009", active=True, conceptStatus="DEFAULT"),
+        }
+
+        failed, result = self.call("get_concept", code="C900009", include=["properties"])
+
+        self.assertFalse(failed, result)
+        self.assertEqual(result.get("stage"), "active")
+        self.assertIs(result["active"], True)
+        self.assertEqual(result["status"], "DEFAULT")
+        self.assertEqual(result["properties"], [])
+        self.assertNotIn("warning", result)
+        self.assertEqual(self.evs.calls, [("get_concept", "ncit_26.06e", "C900009")])
+        self.assertEqual(self.evs.includes, ["minimal,properties"])
+
     def test_recorded_live_obsolete_concept_keeps_active_and_reports_obsolete_stage(self):
         """Given recorded EVS marks an active concept obsolete,
         when MCP get_concept reads fixture C65159 from 26.09d, then it reports obsolete
