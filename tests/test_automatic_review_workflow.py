@@ -22,12 +22,13 @@ def review(
     body="Looks good",
     login=REVIEWER,
     submitted_at="2027-01-01T00:00:00Z",
+    state="COMMENTED",
 ):
     return {
         "user": {"login": login},
         "commit_id": commit_id,
         "body": body,
-        "state": "COMMENTED",
+        "state": state,
         "submitted_at": submitted_at,
     }
 
@@ -73,6 +74,8 @@ def run_workflow_script(
     dependabot=False,
     responses=None,
     gh_fails=False,
+    gh_fail_route=None,
+    review_pages=None,
 ):
     with tempfile.TemporaryDirectory() as temporary:
         temp = Path(temporary)
@@ -117,14 +120,22 @@ def run_workflow_script(
             "index = counts.get(route, 0)\n"
             "counts[route] = index + 1\n"
             "counter.write_text(json.dumps(counts))\n"
-            "if os.environ.get('GH_FAIL') == '1':\n"
+            "if os.environ.get('GH_FAIL') == '1' or os.environ.get('GH_FAIL_ROUTE') == route:\n"
             "    print('simulated GitHub API read failure', file=sys.stderr)\n"
             "    raise SystemExit(1)\n"
             "if route == 'head':\n"
             "    print(json.dumps({'head': {'sha': os.environ['GH_LIVE_HEAD']}}))\n"
             "else:\n"
-            "    responses = json.loads(os.environ['GH_RESPONSES'])\n"
-            "    print(json.dumps(responses[min(index, len(responses) - 1)]))\n",
+            "    pages = json.loads(os.environ['GH_REVIEW_PAGES'])\n"
+            "    if pages:\n"
+            "        if '--paginate' in arguments:\n"
+            "            selected = [item for page in pages for item in page]\n"
+            "        else:\n"
+            "            selected = pages[0]\n"
+            "    else:\n"
+            "        responses = json.loads(os.environ['GH_RESPONSES'])\n"
+            "        selected = responses[min(index, len(responses) - 1)]\n"
+            "    print(json.dumps(selected))\n",
             encoding="utf-8",
         )
         (binary / "sleep").write_text(
@@ -143,8 +154,10 @@ def run_workflow_script(
                 "GH_LOG": str(gh_log),
                 "GH_COUNT": str(counter),
                 "GH_RESPONSES": json.dumps(responses if responses is not None else [[]]),
+                "GH_REVIEW_PAGES": json.dumps(review_pages if review_pages is not None else []),
                 "GH_LIVE_HEAD": live_head,
                 "GH_FAIL": "1" if gh_fails else "0",
+                "GH_FAIL_ROUTE": gh_fail_route or "",
                 "SLEEP_LOG": str(sleep_log),
                 "GITHUB_EVENT_PATH": str(event_path),
                 "GITHUB_REPOSITORY": "example/project",
@@ -242,22 +255,84 @@ class AutomaticReviewWorkflowTest(unittest.TestCase):
 
     def test_refusal_bodies_are_ignored_but_ordinary_error_wording_is_accepted(self):
         _, _, job = workflow_and_job(self)
-        snapshots = [
-            [review(HEAD, "Copilot wasn't able to review any files in this pull request.")],
-            [review(HEAD, "Copilot encountered an error. Please try again.")],
-            [
-                review(
-                    HEAD,
-                    "Approval recommended. The CLI now prints error: before each message.",
-                )
-            ],
+        refusal_bodies = [
+            "Error: unable to complete this review",
+            "Copilot encountered an error. Please try again.",
+            "Copilot encountered an error and was unable to review this pull request.",
+            "Copilot wasn't able to review any files in this pull request.",
+            "Copilot wasn’t able to review any files in this pull request.",  # noqa: RUF001
+            "Copilot was unable to review this pull request.",
+            "I encountered an error and was unable to review this pull request.",
+            "I wasn't able to review any files in this pull request.",
+            "I was unable to review this pull request.",
         ]
+        accepted_bodies = [
+            "Adds a retry when uploads failed to complete.",
+            "The poller now reports that the job could not complete in time.",
+            "Handles the case where EVS encountered an error and returns it unchanged.",
+            "This PR rejects users who cannot review a form.",
+            "Records when an automatic review failed or was refused.",
+            "The maintainer encountered an error and was unable to review this pull request.",
+            "The maintainer wasn't able to review any files in this pull request.",
+            "The maintainer was unable to review this pull request.",
+            (
+                "Changes look good.\n\nFor context, an earlier attempt said: "
+                "Copilot was unable to review this pull request."
+            ),
+        ]
+        snapshots = [[review(HEAD, body)] for body in refusal_bodies]
+        snapshots.append(
+            [review(HEAD, "Approval recommended. The CLI now prints error: before each message.")]
+        )
         result, gh_calls, waits = run_workflow_script(run_step(self, job), responses=snapshots)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         routes = [call["route"] for call in gh_calls]
-        self.assertEqual(routes.count("reviews"), 3)
-        self.assertEqual(routes.count("head"), 3)
-        self.assertEqual(waits, [["60"], ["60"]])
+        self.assertEqual(routes.count("reviews"), len(snapshots))
+        self.assertEqual(routes.count("head"), len(snapshots))
+        self.assertEqual(waits, [["60"] for _ in refusal_bodies])
+
+        script = run_step(self, job)
+        for body in accepted_bodies:
+            with self.subTest(accepted_body=body):
+                result, gh_calls, waits = run_workflow_script(
+                    script, responses=[[review(HEAD, body)]]
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                routes = [call["route"] for call in gh_calls]
+                self.assertEqual(routes.count("reviews"), 1)
+                self.assertEqual(routes.count("head"), 1)
+                self.assertEqual(waits, [])
+
+    def test_matching_review_on_second_page_is_found_only_when_reviews_are_paginated(self):
+        _, _, job = workflow_and_job(self)
+        result, gh_calls, waits = run_workflow_script(
+            run_step(self, job),
+            review_pages=[
+                [review("previous-head-sha")],
+                [review(HEAD)],
+            ],
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        review_calls = [call for call in gh_calls if call["route"] == "reviews"]
+        self.assertEqual(len(review_calls), 1)
+        self.assertIn("--paginate", review_calls[0]["arguments"])
+        self.assertEqual([call["route"] for call in gh_calls], ["head", "reviews"])
+        self.assertEqual(waits, [])
+
+    def test_dismissed_and_pending_reviews_do_not_complete_the_check(self):
+        _, _, job = workflow_and_job(self)
+        script = run_step(self, job)
+        for state in ("DISMISSED", "PENDING"):
+            with self.subTest(state=state):
+                result, gh_calls, waits = run_workflow_script(
+                    script,
+                    responses=[[review(HEAD, state=state)], [review(HEAD)]],
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                routes = [call["route"] for call in gh_calls]
+                self.assertEqual(routes.count("reviews"), 2)
+                self.assertEqual(routes.count("head"), 2)
+                self.assertEqual(waits, [["60"]])
 
     def test_bare_reviewer_login_is_not_the_copilot_bot(self):
         _, _, job = workflow_and_job(self)
@@ -387,5 +462,16 @@ class AutomaticReviewWorkflowTest(unittest.TestCase):
         result, gh_calls, waits = run_workflow_script(run_step(self, job), gh_fails=True)
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(len(gh_calls), 1)
+        self.assertEqual(waits, [])
+        assert_action_sentence(self, result.stdout + result.stderr)
+
+    def test_reviews_endpoint_failure_after_live_head_read_fails_without_waiting(self):
+        _, _, job = workflow_and_job(self)
+        result, gh_calls, waits = run_workflow_script(
+            run_step(self, job),
+            gh_fail_route="reviews",
+        )
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual([call["route"] for call in gh_calls], ["head", "reviews"])
         self.assertEqual(waits, [])
         assert_action_sentence(self, result.stdout + result.stderr)
