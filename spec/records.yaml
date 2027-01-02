@@ -36,7 +36,9 @@ provenance:
       values: [live, cache, index, fixture]
       of: A4.1
     retrievedAt:
-      content: When it was retrieved, ISO-8601
+      content: >-
+        When it was retrieved, ISO-8601. A cached concept whose stored retrieval time was missing, blank, or invalid
+        omits this field and carries a record-local warning; no current time is substituted.
       of: A4.1
     sourceUri:
       content: >-
@@ -153,7 +155,9 @@ concept:
     A concept as a terminology tool returns it: these fields, status where the platform
     publishes one, and the sections the caller's include selects. Status is the platform's own,
     unchanged: a status set of the module's would lose what the platform said and differ between
-    terminologies (A9.1). Stage is a derived summary; it does not replace active or status.
+    terminologies (A9.1). Stage is a derived summary; it does not replace active or status. A
+    record-local status/active conflict or unusable stored retrieval time is shown as a warning
+    on that concept; it does not discard the page.
   fields:
     code:
       content: The bare code the terminology publishes
@@ -198,8 +202,14 @@ concept:
       optional: true
       of: A4.1
     provenance:
-      content: The provenance record
+      content: >-
+        The provenance record; `retrievedAt` may be absent for a cached concept whose stored time
+        was missing, blank, or invalid, with the omission explained by the concept's warning.
       of: A4.4
+    warning:
+      content: A warning about this concept only, absent when the server has none to report
+      optional: true
+      of: A8.1
     synonyms:
       content: The platform's synonym entries, unchanged, when include selects them
       optional: true

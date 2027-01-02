@@ -422,7 +422,10 @@ rejected: unset it instead.
 An item read from those endpoints in this call reports `servedBy: fixture` in fixture mode
 and `servedBy: live` otherwise, even when live mode addresses a local stub. The configured
 mode determines the label, not the hostname. NCIt index items and lookup's index fallback
-remain `servedBy: index`; source, URL, upstream origin, release and retrieval time are unchanged.
+remain `servedBy: index`; source, URL, upstream origin, release and any usable recorded retrieval
+time are unchanged.
+If a stored concept's retrieval time is missing, blank, or invalid, the item omits `retrievedAt`
+and carries a warning; the server does not replace it with the current time.
 
 ### Compact tool mode
 
@@ -554,11 +557,18 @@ release is `release_mismatch`; a digest (64 lowercase hexadecimal characters) th
 `invalid_request`. Nothing is imported
 then. Each concept carries what the file states. `active` is false exactly when a status is
 `Retired_Concept`; a concept with two or more statuses has no `status`, and `statuses` lists them
-all in file order. The additive `stage` summarizes lifecycle state without changing those fields:
-the archive's `owl:deprecated=true` mark or `Retired_Concept` means retired, then Obsolete and
-Deprecated statuses mean obsolete and deprecated; other or absent statuses mean active.
-`deprecatedWithoutRetiredStatus` counts deprecated concepts that stay active.
-`search` only sees what has been indexed; no MCP tool builds the index.
+all in file order. Each concept also has an optional derived `stage`: the archive's
+`owl:deprecated=true` mark or `Retired_Concept` means `retired`; otherwise Obsolete and Deprecated
+statuses mean `obsolete` and `deprecated`, and other or missing statuses mean `active`. For live
+EVS records, `active=false` means retired unless Obsolete or Deprecated status takes precedence.
+Stage does not change `active` or status. `deprecatedWithoutRetiredStatus` counts deprecated
+concepts that stay active.
+Retired-only search keeps a returned concept whose status and `active` flag conflict, preserving
+both and adding a warning to that concept. A source-level status-filter mismatch remains an error.
+The check is page-scoped; the server does not scan all matching concepts before reporting
+`totalKnown`. A missing, blank, or invalid stored retrieval time is omitted with a warning, never
+replaced with the current time. `search` only sees what has been indexed; no MCP tool builds the
+index.
 
 For a full release, follow the [NCIt semantic index guide](docs/ncit-semantic-index.md#build-evaluate-and-activate):
 release reconciliation, separate field embeddings, calibrated evaluation, explicit activation and
@@ -637,10 +647,8 @@ Result:
 The result is shortened: the concept has two further definitions.
 
 CLI `search` and `lookup` show the EVS `active` flag and nonempty `conceptStatus` as
-`status` when supplied, including on lookup fallback, and include the derived `stage` on concept
-records. `active` and `status` remain unchanged. For live records, `active: false` means retired
-unless an obsolete or deprecated status takes precedence. Code-only results have no `stage`. No
-MCP result carries the full EVS `raw` payload, to keep MCP context compact. The
+`status` when supplied, including on lookup fallback. No MCP result carries the full EVS
+`raw` payload, to keep MCP context compact. The
 CLI adds it to `search` and `lookup` with `--include-raw`, for debugging:
 
 ```bash
@@ -696,9 +704,14 @@ order of a lexical or typeahead search between two pages, a concept can appear t
 can be left out. The search is not stopped, so compare the codes when you join pages. Pages are not
 truncation. Cursors are advisory and unsigned; their arguments, release and any indexed build
 identity are revalidated on every use. An index activation, even for the same release,
-expires indexed search cursors. Each indexed search page rescans the corpus. Stateless HTTP
-resolves an omitted release on every call; pass `release` explicitly to avoid repeated
-discovery and keep content stable (X-22, A3.1).
+expires indexed search cursors. An MCP first page stays pinned to its selected release while
+queued and retries once only on a replacement that serves it; otherwise `release_mismatch` names
+a served release or advises the operator to rebuild and activate the requested one. A command-line
+search without a release starts on the active index and, after an eligible failed attempt, retries
+on the index active at retry, even if its release changed.
+Each indexed search page rescans the corpus.
+Stateless HTTP resolves an omitted release on every call; pass `release` explicitly to avoid
+repeated discovery and keep content stable (X-22, A3.1).
 
 ### List the subtypes of a concept
 
@@ -1034,7 +1047,7 @@ The tools, generated from `spec/tools.yaml` by `pdm run quickstart-tools`:
 | `resolve_release` | EVS | Which release of a terminology is current, for NCIt by channel (without one, the channel configured, A3.6.2), for a terminology without channels its sole latest release, with channel absent; called explicitly for discovery; NCIt content calls may instead omit release under X-22. |
 | `get_concept` | EVS | One concept with the detail selected, its unchanged active/status fields where supplied, and its derived stage when active or status is supplied. |
 | `get_concepts` | EVS | Many concepts in one platform call, with the detail selected, unchanged active/status fields where supplied, and a derived stage when active or status is supplied. A code containing a comma is invalid in a batch; use get_concept for that code. |
-| `search_concepts` | EVS | Ranked search of a terminology; semantic and hybrid from the interim NCIt index (M4.1). Local lexical candidate selection uses the first 64 tokens in order to bound FTS work; only longer token sequences change lexical/hybrid ranking; vector search uses the whole text. Retired concepts are returned with the others (retired include, the default, as the platform returns them), or alone (retired only), where retirement is a concept status the search can select: the listing's metadata.retiredStatusValue is among its metadata.conceptStatuses, and that status is what is sent. On 2 October 2026 this holds for NCIt alone. Every mode takes the same two values. Search cannot leave retired concepts out: the platform offers no such selection, and each result's active and status let a caller drop them itself. Each concept includes a derived stage, leaving active and status unchanged. Archive deprecation marks and retired status mean retired, followed by obsolete and deprecated statuses; otherwise stage is active, except that live active=false means retired unless status is obsolete or deprecated. A semantic or hybrid result from an index built from a release archive has no status when the file gives two or more status values; statuses then lists them all in file order. Lexical and typeahead accept one property code/name with one exact propertyValue, and one NCIt subset code or the single * (belongs to at least one subset), conjoined with any text. query may be omitted only with both property and propertyValue. Property names are compared exactly and case-sensitively with EVS's property catalogue for the pinned release, read anew in each property-filtered call; an unknown property is invalid_request with guidance to get_concept include properties. A known property with no matching value is empty success. Property alone is not offered; propertyValue alone is invalid_request. Subset alone is invalid_request naming expand_value_set for listing members; subset on another terminology is invalid_request before network work. Well-formed filters with semantic or hybrid are invalid_request before release/index work, naming both routes: lexical/typeahead to filter by words, or an unfiltered meaning search whose results the caller keeps by membership from get_concept_subsets or expand_value_set. Each page's sourceUri is the actual search request including all parameters, for filtered and unfiltered searches; cursors bind every applied filter. Property/value text is preserved without trimming or case folding. |
+| `search_concepts` | EVS | Ranked search of a terminology; semantic and hybrid from the interim NCIt index (M4.1). Local lexical candidate selection uses the first 64 tokens in order to bound FTS work; only longer token sequences change lexical/hybrid ranking; vector search uses the whole text. Retired concepts are returned with the others (retired include, the default, as the platform returns them), or alone (retired only), where retirement is a concept status the search can select: the listing's metadata.retiredStatusValue is among its metadata.conceptStatuses, and that status is what is sent. On 2 October 2026 this holds for NCIt alone. Every mode takes the same two values. A returned record whose status and active flag conflict with the requested retired status is kept, with both values unchanged and a warning on that concept; it does not discard the page. A response-level status-filter echo mismatch remains an error. The check is page-scoped, and totalKnown is not rescanned. An MCP first-page retry never changes its selected release; a replacement must still serve it. Search cannot leave retired concepts out: the platform offers no such selection, and each result's active and status let a caller drop them itself. Each concept includes a derived stage, leaving active and status unchanged. Archive deprecation marks and retired status mean retired, followed by obsolete and deprecated statuses; otherwise stage is active, except that live active=false means retired unless status is obsolete or deprecated. A semantic or hybrid result from an index built from a release archive has no status when the file gives two or more status values; statuses then lists them all in file order. Lexical and typeahead accept one property code/name with one exact propertyValue, and one NCIt subset code or the single * (belongs to at least one subset), conjoined with any text. query may be omitted only with both property and propertyValue. Property names are compared exactly and case-sensitively with EVS's property catalogue for the pinned release, read anew in each property-filtered call; an unknown property is invalid_request with guidance to get_concept include properties. A known property with no matching value is empty success. Property alone is not offered; propertyValue alone is invalid_request. Subset alone is invalid_request naming expand_value_set for listing members; subset on another terminology is invalid_request before network work. Well-formed filters with semantic or hybrid are invalid_request before release/index work, naming both routes: lexical/typeahead to filter by words, or an unfiltered meaning search whose results the caller keeps by membership from get_concept_subsets or expand_value_set. Each page's sourceUri is the actual search request including all parameters, for filtered and unfiltered searches; cursors bind every applied filter. Property/value text is preserved without trimming or case folding. |
 | `get_concept_hierarchy` | EVS | A concept's parents, children or paths to the root, bounded. nodes holds the concepts reached, not the one asked about, with unchanged active/status fields and their derived stage where supplied; limit is a page that the cursor continues. pathsToRoot returns each path the platform gives in paths, the codes from the concept to the root in the platform's order, with each concept on them once in nodes; depth, limit and cursor do not apply to it. An empty nodes can mean that the concept asked about is retired, which the answer does not show; resolve_retired_code does. For parent/child, deadline exhaustion preserves verified partial content without nextCursor; the first actual bound stays, otherwise truncation.bound is deadline with limit/reached in milliseconds. Ask for less depth or retry. Before any verified start, or for pathsToRoot, deadline exhaustion is upstream_unavailable, never partial paths. |
 | `expand_value_set` | EVS | The members of a value set, paged and bounded by the tool itself. It pages by count and offset, as FHIR $expand does, in place of a cursor (the exception to M6.1); activeOnly is false unless given. |
 | `get_concept_neighborhood` | EVS | Bounded traversal across roles and associations with a budget per kind; nodes holds the concept asked about at depth 0 and those reached, with unchanged active/status fields and derived stage where supplied; maxNodes counts them all. edges holds an assertion once, as first reached, though the platform lists it at both concepts. Given, budgetPerKind bounds the nodes each kind adds; not given, the tool shares maxNodes among the kinds asked so that none present is starved, in a way of its own. Negative assertions are returned marked, with the nodes they reach, which are not followed further unless includeNegative. Deadline exhaustion preserves the verified partial graph with per-kind truncation and the first actual bound; otherwise truncation.bound is deadline with limit/reached in milliseconds. Ask for less depth or fewer kinds, or retry; before any verified start, it is upstream_unavailable. |

@@ -3,7 +3,7 @@ from unittest.mock import patch
 from index_cases import activate_sample, no_hits
 from jsonschema import Draft202012Validator
 
-from fakes import catalogue_rows, concept, release
+from fakes import catalogue_rows, concept, release, terminology_row
 from nci_sip_mcp import content
 from nci_sip_mcp.bounds import Budget, current_budget
 from nci_sip_mcp.errors import correlated
@@ -15,6 +15,61 @@ from test_server import ServerFixture, pinned
 
 
 class ContentTest(ServerFixture):
+    def test_live_retired_search_keeps_the_page_and_warns_on_only_the_contradictory_record(self):
+        """Given ten live retired matches, search returns all and warns only on the bad record.
+
+        A regression that lets one contradictory EVS row discard every otherwise valid match
+        breaks page-level availability. Existing coverage checks malformed live codes, not mixed
+        valid/contradictory retirement statuses; this MCP tool boundary owns preservation of the
+        result page, per-record warning, and reported total.
+        """
+        codes = [f"C{number}" for number in range(3000, 3010)]
+        rows = [
+            concept(
+                code,
+                f"Concept {code}",
+                active=(code == codes[0]),
+                conceptStatus="Retired_Concept",
+            )
+            for code in codes
+        ]
+        self.evs.rows = [
+            terminology_row()
+            | {
+                "metadata": {
+                    "retiredStatusValue": "Retired_Concept",
+                    "conceptStatuses": ["Retired_Concept"],
+                }
+            }
+        ]
+        with patch.object(self.evs, "search_concepts", return_value=(10, rows), create=True):
+            failed, result = self.call(
+                "search_concepts",
+                query="Concept",
+                mode="lexical",
+                retired="only",
+                limit=10,
+            )
+
+        self.assertFalse(failed, result)
+        self.assertEqual(result["totalKnown"], 10)
+        self.assertEqual(len(result["results"]), 10)
+        by_code = {hit["concept"]["code"]: hit["concept"] for hit in result["results"]}
+        self.assertEqual(set(by_code), set(codes))
+        self.assertEqual(
+            (by_code[codes[0]]["active"], by_code[codes[0]]["status"]),
+            (True, "Retired_Concept"),
+        )
+        self.assertEqual(
+            by_code[codes[0]]["warning"],
+            "EVS retirement status conflicts with the retired-only filter.",
+        )
+        for code in codes[1:]:
+            with self.subTest(code=code):
+                self.assertFalse(by_code[code]["active"])
+                self.assertEqual(by_code[code]["status"], "Retired_Concept")
+                self.assertNotIn("warning", by_code[code])
+
     def test_outward_mapping_to_the_same_code_in_another_terminology_is_not_discarded(self):
         self.evs.concepts["C1"]["maps"] = [
             {

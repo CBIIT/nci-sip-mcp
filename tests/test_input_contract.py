@@ -478,6 +478,38 @@ class InputContractTest(ServerFixture):
                         self.assertEqual(result["error"]["code"], "invalid_request")
                         self.assertEqual(result["error"]["details"]["parameter"], "code")
 
+    def test_commas_in_hierarchy_and_neighborhood_codes_are_refused_before_upstream(self):
+        self.context.evs = EVSClient(
+            "https://example.invalid", max_attempts=1, user_agent=product_user_agent()
+        )
+        cases = (
+            ("get_concept_hierarchy", {"direction": "child"}),
+            ("get_concept_neighborhood", {"depth": 1, "kinds": ["child"]}),
+        )
+        for tool, extra in cases:
+            with (
+                self.subTest(tool=tool),
+                patch(
+                    "nci_sip_mcp.http_client._open",
+                    return_value=FakeResponse(b"{}"),
+                ) as opened,
+            ):
+                failed, result = self.call(
+                    tool,
+                    terminology="other",
+                    release="v1",
+                    code="A,B",
+                    **extra,
+                )
+                self.assertEqual(
+                    [call.args[0].full_url for call in opened.call_args_list],
+                    [],
+                    f"{tool} sent a comma-bearing code upstream",
+                )
+                self.assertTrue(failed, result)
+                self.assertEqual(result["error"]["code"], "invalid_request")
+                self.assertEqual(result["error"]["details"]["parameter"], "code")
+
     def test_supported_codes_reach_one_concept_request(self):
         code = "opaque/part?label#value"
         self.context.evs = EVSClient(

@@ -309,7 +309,14 @@ class LiveSearchTest(SearchFixture):
             with self.subTest(cursor=cursor[:12]), self.replies([]):
                 self.assertEqual(self.search(cursor=cursor)["error"]["code"], "invalid_request")
 
-    def test_retired_only_uses_the_status_named_by_the_pinned_listing(self):
+    def test_retired_only_uses_pinned_status_and_warns_on_a_wrong_record_status(self):
+        """Live retired filtering preserves both matching and mismatching record statuses.
+
+        Dropping a whole page because one EVS row has a different status loses valid results;
+        rewriting that row would misstate upstream data. Existing coverage checks the correct
+        status and response echo, but not a record-local warning; this live search tool boundary
+        owns the returned record, total, and warning.
+        """
         metadata = release().to_dict() | {
             "metadata": {"retiredStatusValue": "retired-test", "conceptStatuses": ["retired-test"]}
         }
@@ -325,9 +332,14 @@ class LiveSearchTest(SearchFixture):
         wrong_status = row | {"conceptStatus": "Obsolete"}
         with self.replies([listing, page | {"concepts": [wrong_status]}]):
             result = self.search(retired="only")
-        self.assertIn("error", result, result)
-        self.assertEqual(result["error"]["code"], "upstream_unavailable")
-        self.assertNotIn("results", result)
+        self.assertNotIn("error", result, result)
+        self.assertEqual(result["totalKnown"], 1)
+        self.assertEqual(len(result["results"]), 1)
+        record = result["results"][0]["concept"]
+        self.assertEqual((record["active"], record["status"]), (False, "Obsolete"))
+        self.assertEqual(
+            record["warning"], "EVS retirement status conflicts with the retired-only filter."
+        )
 
     def test_unselectable_retirement_is_invalid_without_a_search_request(self):
         metadata = release().to_dict() | {
@@ -439,7 +451,13 @@ class LiveSearchTest(SearchFixture):
                     self.search(retired="only")["error"]["code"], "upstream_unavailable"
                 )
 
-    def test_retired_only_cannot_pass_through_an_active_match(self):
+    def test_retired_only_warns_on_an_active_record_without_dropping_it(self):
+        """A contradictory active EVS match remains visible with its stored status and warning.
+
+        Rejecting the whole page for one active match discards the upstream row; changing its
+        status falsifies the source. Existing coverage has no successful page-local warning case;
+        this live search tool boundary checks the item and its reported total.
+        """
         metadata = terminology_row() | {
             "metadata": {
                 "retiredStatusValue": "retired-test",
@@ -450,7 +468,14 @@ class LiveSearchTest(SearchFixture):
         page = {"total": 1, "concepts": [row], "parameters": {"conceptStatus": ["retired-test"]}}
         with self.replies([[metadata], page]):
             result = self.search(retired="only")
-        self.assertEqual(result["error"]["code"], "upstream_unavailable")
+        self.assertNotIn("error", result, result)
+        self.assertEqual(result["totalKnown"], 1)
+        self.assertEqual(len(result["results"]), 1)
+        record = result["results"][0]["concept"]
+        self.assertEqual((record["active"], record["status"]), (True, "retired-test"))
+        self.assertEqual(
+            record["warning"], "EVS retirement status conflicts with the retired-only filter."
+        )
 
 
 class FilteredSearchTest(SearchFixture):

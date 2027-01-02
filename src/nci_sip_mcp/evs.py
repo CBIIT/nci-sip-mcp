@@ -398,11 +398,27 @@ def verify_concept_flags(raw: Mapping[str, object]) -> None:
         raise EVSResponseError("EVS returned a concept whose leaf flag is not a boolean")
 
 
+def retired_search_matches(
+    raw: Mapping[str, object], status: str | None, *, archive_statuses: bool = False
+) -> bool:
+    if status is None:
+        return True
+    if raw.get("active") is not False:
+        return False
+    concept_status = raw.get("conceptStatus")
+    if concept_status is not None:
+        return concept_status == status
+    statuses = raw.get("statuses")
+    return archive_statuses and isinstance(statuses, list) and status in statuses
+
+
 def normalize_concept(
     raw: dict[str, Any],
     release_date: str | None,
     source: str,
     retrieved_at: str | None = None,
+    *,
+    use_current_time: bool = True,
 ) -> NcitConcept:
     # verify_content has already matched terminology and version with the call's release.
     terminology: str = raw["terminology"]
@@ -414,7 +430,7 @@ def normalize_concept(
         terminology=terminology,
         release_version=raw["version"],
         release_date=release_date,
-        retrieved_at=retrieved_at or utc_now_iso(),
+        retrieved_at=retrieved_at or (utc_now_iso() if use_current_time else None),
         source=source,
         evidence=_evidence(raw),
         raw=raw,

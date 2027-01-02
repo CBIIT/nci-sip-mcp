@@ -60,6 +60,59 @@ def ordinary_coverage_run(root, command, destination=None):
 
 
 class OrdinaryCoverageTest(unittest.TestCase):
+    def test_pdm_2301_stand_in_requires_explicit_caller_pythonpath(self):
+        """Model PDM 2.30.1 filtering inherited PYTHONPATH before applying --env."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            source = root / "src"
+            source.mkdir()
+            (source / "example.py").write_text("def child():\n    return 'caller-path-visible'\n")
+            project = create_project(root / "project")
+
+            binary = root / "bin"
+            binary.mkdir()
+            stand_in = binary / "pdm"
+            stand_in.write_text(
+                "#!/usr/bin/env python\n"
+                "import os\n"
+                "import sys\n"
+                "args = sys.argv[1:]\n"
+                "if not args or args.pop(0) != 'run':\n"
+                "    raise SystemExit('stand-in only models pdm run')\n"
+                "os.environ.pop('PYTHONPATH', None)\n"
+                "while args and args[0] in ('--project', '--working-dir', '--env'):\n"
+                "    option, value = args[:2]\n"
+                "    del args[:2]\n"
+                "    if option == '--env':\n"
+                "        key, value = value.split('=', 1)\n"
+                "        os.environ[key] = value\n"
+                "if not args:\n"
+                "    raise SystemExit('missing child command')\n"
+                "os.execvpe(args[0], args, os.environ)\n"
+            )
+            stand_in.chmod(0o755)
+            environment = {
+                "PATH": os.pathsep.join(
+                    (str(binary), str(Path(sys.executable).parent), os.environ.get("PATH", ""))
+                ),
+                "PYTHONPATH": str(source),
+            }
+
+            result = pdm_run(
+                "python",
+                "-c",
+                "import example; print(example.__file__); print(example.child())",
+                timeout=10,
+                project=project,
+                environment=environment,
+            )
+
+        self.assertEqual(
+            (result.returncode, result.stdout.splitlines()),
+            (0, [str(source / "example.py"), "caller-path-visible"]),
+            result.stderr,
+        )
+
     def test_ordinary_commands_keep_combined_child_data_in_owned_scratch(self):
         for command, domain in (("test", "unit"), ("acceptance-selftest", "harness")):
             with self.subTest(command=command), tempfile.TemporaryDirectory() as directory:

@@ -72,7 +72,7 @@ X-6:
   statement: structuredContent validates against the tool's declared outputSchema, for successes and errors alike.
   basis: [M3.1]
 X-7:
-  statement: Every item carries release, source surface, retrieval time and servedBy, and, where reached by traversal, depth, relationship, direction and polarity. EVS mapset reads and Shared SI graph provenance without a supplied NCIt version omit release; no other provenance obligation is weakened.
+  statement: Every item carries release, source surface, retrieval time and servedBy, and, where reached by traversal, depth, relationship, direction and polarity. A cached concept whose stored retrieval time is missing, blank, or invalid omits retrievedAt and carries a warning on that concept; the server never substitutes the current time. EVS mapset reads and Shared SI graph provenance without a supplied NCIt version omit release; no other provenance obligation is weakened.
   basis: [A4.1, A4.2, A4.4, provenance, traversal]
 X-8:
   statement: Fields the upstream supplied appear unchanged in provenance; none is dropped or renamed.
@@ -207,7 +207,7 @@ search_concepts-5:
   statement: semantic and hybrid for a release other than the index's fail closed with release_mismatch, never with results of the index's release.
   basis: [search_concepts, M4.1, A3.4]
 search_concepts-6:
-  statement: "Retired concepts are returned unless the caller asks for them alone (retired only), as the platform returns them; with only, every result is retired, by the retired status the terminology's listing names among its concept statuses; any other retired value, exclude included, is an invalid request. A8.3 is met in part, since a caller cannot ask for retired concepts to be left out, a platform dependency (A9.3) whose question is in #42."
+  statement: "Retired concepts are returned unless the caller asks for them alone (retired only), as the platform returns them; with only, the request uses the retired status the terminology's listing names among its concept statuses. A returned record whose status and active flag conflict with that status is preserved with both values and a record-local warning; a response-level filter echo mismatch remains an error, and the server does not rescan totalKnown. Any other retired value, exclude included, is an invalid request. A8.3 is met in part, since a caller cannot ask for retired concepts to be left out, a platform dependency (A9.3) whose question is in #42."
   basis: [search_concepts, A8.3, A9.1, A9.3, A2.5]
 search_concepts-7:
   statement: retired only is an invalid request for a terminology whose listing names no retired status, or names one that is not among its concept statuses, as a mode the terminology cannot be searched in is (search_concepts-4); on 2 October 2026 that is every listed terminology but NCIt.
