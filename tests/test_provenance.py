@@ -685,6 +685,7 @@ class ResultShapesTest(ProvenanceTestCase):
             "terminology",
             "evidence",
             "provenance",
+            "stage",
         }
     )
 

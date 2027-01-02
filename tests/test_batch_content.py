@@ -156,11 +156,11 @@ class BatchContentTest(ServerFixture):
         self.assertIn("650", rejected["error"]["message"])
         self.assertEqual(self.evs.calls, [])
 
-    def test_default_projection_has_no_optional_sections(self):
+    def test_default_projection_adds_stage_without_optional_sections(self):
         result = self.batch(["C1"])
         self.assertEqual(
             set(result["concepts"][0]),
-            {"code", "terminology", "name", "active", "status", "provenance"},
+            {"code", "terminology", "name", "active", "status", "stage", "provenance"},
         )
 
     def test_mcp_batch_success_and_failure_match_the_advertised_schema(self):
