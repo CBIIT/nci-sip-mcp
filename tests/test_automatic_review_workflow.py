@@ -358,6 +358,11 @@ class AutomaticReviewWorkflowTest(unittest.TestCase):
         refusal_bodies = [
             "Error: unable to complete this review",
             "<!-- ccr-overview-v2 -->\n \t\nError: unable to complete this review",
+            (
+                "<!-- ccr-overview-v2\n"
+                "review metadata spans multiple lines\n"
+                "-->\nError: unable to complete this review"
+            ),
             "Copilot encountered an error. Please try again.",
             "Copilot encountered an error and was unable to review this pull request.",
             "Copilot wasn't able to review any files in this pull request.",
@@ -383,6 +388,10 @@ class AutomaticReviewWorkflowTest(unittest.TestCase):
             (
                 "<!-- ccr-overview-v2 -->\n \t\nChanges look good.\n\nFor context, "
                 "an earlier attempt said: Copilot was unable to review this pull request."
+            ),
+            (
+                "<!-- ccr-overview-v2 -->\nLooks good.\n\n"
+                "<!-- later review context -->\n> Error: unable to complete this review"
             ),
         ]
         script = run_step(self, job)
