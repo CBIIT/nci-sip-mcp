@@ -123,6 +123,43 @@ class SchemaTest(ServerFixture):
             "indexed search concept provenance must permit an omitted stored retrieval time",
         )
 
+    def test_search_schema_requires_retrieval_time_for_live_hits_but_not_warned_index_hits(self):
+        """Given callers validate search results against the published MCP schema,
+        When an indexed hit carries a warning but has no stored retrievedAt,
+        Then it is accepted while an otherwise-identical live EVS hit is rejected.
+
+        A regression that makes retrievedAt optional for every search hit would accept the live
+        hit too. The existing schema-shape check only requires retrievedAt in some provenance
+        nodes; it does not exercise this distinction at the Client.list_tools boundary.
+        """
+        validator = self.validators()["search_concepts"]
+        indexed_hit = {
+            "concept": {
+                "code": "C3262",
+                "terminology": "ncit",
+                "name": "Neoplasm",
+                "active": True,
+                "warning": "Stored retrieval time was invalid",
+                "provenance": {
+                    "source": "evs_index",
+                    "servedBy": "index",
+                    "correlationId": "search-call",
+                    "release": {"terminology": "ncit", "identifier": "26.06e"},
+                },
+            }
+        }
+        indexed_response = {"results": [indexed_hit], "totalKnown": 1}
+        validator.validate(indexed_response)
+
+        live_hit = deepcopy(indexed_hit)
+        live_hit["concept"]["provenance"]["source"] = "evs_rest"
+        live_hit["concept"]["provenance"]["servedBy"] = "live"
+        live_response = {"results": [live_hit], "totalKnown": 1}
+        self.assertFalse(
+            validator.is_valid(live_response),
+            "search_concepts must require retrievedAt for a live EVS hit",
+        )
+
     def test_every_field_of_a_concept_answer_is_named_by_its_output_schema(self):
         self.evs.concepts = {
             "C1": concept("C1", active=True, children=[{"code": "C2"}], leaf=False),
