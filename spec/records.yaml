@@ -188,14 +188,18 @@ concept:
     stage:
       content: >-
         The derived lifecycle stage: retired when an archive record has its top-level
-        `owl:deprecated=true` mark, a returned property has `owl:deprecated=true`, or status is
-        Retired_Concept; otherwise Obsolete_Concept means obsolete and Deprecated_Concept means
-        deprecated. For live and REST-built records, a deprecated property is used only when it is
-        in that response; no extra read or warning is made if it is absent. After those markers and
-        statuses, live `active=false` means retired; missing and unknown statuses otherwise map to
-        active. A live or REST-built response can differ from an archive-built response when it
-        does not carry the property. Stage is absent when the source supplies no active value,
-        status, or deprecation marker, and on code-only and retired-code summary results
+        `owl:deprecated=true` mark, the source supplies a property with that value, or status is
+        Retired_Concept; Obsolete_Concept and Deprecated_Concept mean obsolete and deprecated.
+        After those markers and statuses, live `active=false` means retired; missing and unknown
+        statuses otherwise map to active. Archive-built indexes use the archive-level mark;
+        REST-built indexes use a property recorded in the stored item. A live call uses only a
+        property in that call's EVS response; no extra read or warning is made when it is absent.
+        `get_concept` and
+        `get_concepts` use the property for stage when include selects properties or semanticType,
+        but only properties includes it in the result. Hierarchy, neighborhood and cohort reads are
+        minimal and do not fetch it, so stage may differ from a detailed concept call when the
+        property is the only retirement evidence. Stage is absent when the source supplies no
+        active value, status, or deprecation marker, and on code-only and retired-code summary results
       values: [retired, obsolete, deprecated, active]
       optional: true
       of: A8.1

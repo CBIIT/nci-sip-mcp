@@ -5,13 +5,17 @@
 Full concept records across terminologies and traversal nodes include an optional `stage`:
 `retired`, `obsolete`, `deprecated`, or `active`. `expand_cohort` includes the root concept's stage
 in its summary. The value summarizes the source fields without changing `active`, `status`, or
-`statuses`. A top-level archive mark or a returned `owl:deprecated=true` property yields `retired`,
-as does `Retired_Concept`; Obsolete and Deprecated statuses yield their matching stages. Otherwise
-`active=false` yields `retired`, and missing or unknown statuses yield `active`. An archive-built
-index uses its top-level `owl:deprecated=true` mark. A live or REST-built result uses the property
-only when it is returned; there is no extra read or warning when it is absent. Stage may differ from
-an archive-built result when the live response lacks the mark. A retired-code replacement summary
-and code-only results omit `stage`.
+`statuses`. `stage` is `retired` for a top-level archive `owl:deprecated=true` mark, a property with
+that value in the EVS response, or `Retired_Concept` status. Otherwise, `Obsolete_Concept` and
+`Deprecated_Concept` give `obsolete` and `deprecated`; then live `active=false` gives `retired`, and
+remaining concepts are `active`. Without an active value, status, or deprecation mark, `stage` is
+absent. Archive-built indexes use the top-level mark; REST-built indexes use properties recorded
+in stored items. Live calls use the property only when EVS returns it in that call; there is no
+extra read or warning when it is absent. `get_concept` and
+`get_concepts` use the property for stage when `include` selects `properties` or `semanticType`, but
+only `properties` includes it in the result. Hierarchy, neighborhood and cohort reads do not fetch
+it, so stage can differ by tool when the property is the only retirement evidence. A retired-code
+replacement summary and code-only results omit `stage`.
 
 ## Upgrade
 

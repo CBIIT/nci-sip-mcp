@@ -436,6 +436,8 @@ def expand_cohort(
     Returns active and status of the concept asked about, as EVS gives them (active is false for
     a retired concept), plus its derived stage, codes, excluded (every exclusion assertion,
     whether or not the code is kept), edges and truncation naming any bound that omitted content.
+    The root uses a minimal read and does not fetch properties, so its stage may differ from
+    a detailed concept read when it requests properties or semantic type.
     The root and each assertion cite the pinned batch that supplied it, distinguishing role reads
     from hierarchy reads. The role and descendant walks each keep the hard traversal edge bound,
     regardless of maxNodes. Only the root's exclusion roles govern the cohort, not those of

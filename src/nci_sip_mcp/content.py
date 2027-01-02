@@ -105,9 +105,11 @@ def get_concept(
     definitions, properties and semanticType.
 
     Returns code, terminology, name, active, status and leaf where supplied, derived stage, and
-    provenance. Stage uses a returned `owl:deprecated=true` property, status and active without
-    changing those source fields. If the property is absent, no extra read or warning is made;
-    without active, status, or a deprecation marker, stage is absent.
+    provenance. Stage uses an `owl:deprecated=true` property in the EVS response, status and active
+    without changing those source fields. The property contributes only when `include` selects
+    `properties` or `semanticType`; only `properties` exposes it in the result. If the EVS response
+    omits it, no extra read or warning is made; without active, status, or a deprecation marker,
+    stage is absent.
 
     not_found when the code is absent; release_not_available when the release is not served;
     upstream_unavailable when EVS cannot answer.
@@ -306,7 +308,7 @@ def resolve_retired_code(
 
     not_found for an unknown code; upstream_unavailable when the replacement history cannot be
     read, never an empty list in its place. This replacement summary omits the derived stage; use
-    get_concept for the full concept record.
+    a full concept read for the complete record.
     """
     code = validate_concept_code(code, terminology)
     selected = select(context, terminology, release)
@@ -371,7 +373,9 @@ def get_concepts(
     """Read several concepts of a terminology by code in one call, in the order asked.
 
     Returns concepts and missing codes in input order, duplicates kept. Each concept carries its
-    verified release, unchanged status, derived stage and provenance. Empty input returns two lists.
+    verified release, unchanged status, derived stage and provenance. An EVS deprecation property
+    contributes to stage only when `include` selects `properties` or `semanticType`; only
+    `properties` exposes it in the result. Empty input returns two lists.
 
     invalid_request when there are more than 650 codes or the encoded request exceeds 7000
     bytes; bound_exceeded when the response, or the answer with its repeated codes, is too
@@ -524,9 +528,9 @@ def search_concepts(
     unfiltered and confirm membership with get_concept_subsets or expand_value_set.
 
     Results include code, name, active/status/leaf where EVS supplies them, and a derived `stage`.
-    Archive-built records keep multiple statuses in file order. An archive-level
-    `owl:deprecated=true` mark or a returned property with that value means retired; live/REST uses
-    it only when returned, with no extra read or warning if absent, so stage may differ by source.
+    Archive-built indexes keep multiple statuses in file order and use the archive mark;
+    REST-built records use stored properties. An EVS response property with `owl:deprecated=true`
+    yields `retired`; live calls use it only when present, with no extra read or warning if absent.
     No sections; get_concept has definitions. Semantic/hybrid provenance omits sourceUri/upstream.
     Pages carry totalKnown/nextCursor; pass cursors unchanged.
     Lexical/typeahead keep EVS order without scores. Lexical matchedOn is the EVS highlight.
@@ -923,7 +927,9 @@ def get_concept_hierarchy(
     """Walk a concept's hierarchy: its parents or children to a depth, or every path to the root.
 
     Returns reached nodes with unchanged active/status, derived stage and traversal provenance,
-    plus truncation. nextCursor continues in breadth-first platform order with the same arguments.
+    plus truncation. Nodes are read with minimal fields and do not fetch properties, so their stage
+    may differ from a detailed concept read that requests the property; nextCursor follows
+    breadth-first platform order with the same arguments.
     A depth cut is reported only when unseen targets remain; leaves and cycles to returned nodes
     are complete. Unknown continuations have exact=false. pathsToRoot returns each platform path
     in order, with each reached concept once; depth, limit and cursor do not apply. An empty nodes
@@ -1112,7 +1118,8 @@ def get_concept_neighborhood(
     includeNegative is true or a positive route reaches them.
 
     Returns nodes (the seed at depth 0), with unchanged active/status and derived stage, and edges
-    with traversal provenance. An assertion
+    with traversal provenance. Nodes use minimal fields and do not fetch properties, so their stage
+    may differ from a detailed concept read that requests the property. An assertion
     that EVS lists at both of its concepts is one edge. group, defining,
     qualifiers and evidence pass through unchanged, and a relationship with no upstream code
     stays positive. Recorded inverse roles carry no group and child links no defining mark, so
