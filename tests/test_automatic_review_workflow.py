@@ -68,6 +68,7 @@ def run_step(test, job):
 def run_workflow_script(
     script,
     *,
+    poll_cycles=3,
     draft=False,
     event_head=HEAD,
     live_head=HEAD,
@@ -165,6 +166,7 @@ def run_workflow_script(
                 "GITHUB_OUTPUT": str(output_path),
                 "GITHUB_TOKEN": "fake-token",
                 "GH_TOKEN": "fake-token",
+                "REVIEW_POLL_CYCLES": str(poll_cycles),
             }
         )
         result = subprocess.run(  # noqa: S603 - fake gh and sleep isolate workflow execution
@@ -191,6 +193,24 @@ def assert_action_sentence(test, output):
 
 
 class AutomaticReviewWorkflowTest(unittest.TestCase):
+    def test_poll_script_defaults_to_forty_cycles_without_workflow_override(self):
+        _, workflow, job = workflow_and_job(self)
+        script = run_step(self, job)
+
+        self.assertRegex(
+            script,
+            r"\$\{\s*REVIEW_POLL_CYCLES\s*:-\s*40\s*\}",
+            "The workflow script must default to the full forty poll cycles",
+        )
+        env_scopes = [workflow.get("env", {})]
+        for candidate in workflow.get("jobs", {}).values():
+            env_scopes.append(candidate.get("env", {}))
+            env_scopes.extend(step.get("env", {}) for step in candidate.get("steps", []))
+        self.assertTrue(
+            all("REVIEW_POLL_CYCLES" not in scope for scope in env_scopes),
+            "The workflow must not set the test-only poll-cycle override",
+        )
+
     def test_required_check_is_read_only_ready_pr_only_and_cancels_older_pr_runs(self):
         _, workflow, job = workflow_and_job(self)
         triggers = workflow.get("on", workflow.get(True, {}))
@@ -242,7 +262,9 @@ class AutomaticReviewWorkflowTest(unittest.TestCase):
             [review(HEAD, "I cannot review this pull request")],
             [review(HEAD)],
         ]
-        result, gh_calls, waits = run_workflow_script(script, responses=snapshots)
+        result, gh_calls, waits = run_workflow_script(
+            script, poll_cycles=len(snapshots), responses=snapshots
+        )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         routes = [call["route"] for call in gh_calls]
         self.assertEqual(
@@ -284,7 +306,9 @@ class AutomaticReviewWorkflowTest(unittest.TestCase):
         snapshots.append(
             [review(HEAD, "Approval recommended. The CLI now prints error: before each message.")]
         )
-        result, gh_calls, waits = run_workflow_script(run_step(self, job), responses=snapshots)
+        result, gh_calls, waits = run_workflow_script(
+            run_step(self, job), poll_cycles=len(snapshots), responses=snapshots
+        )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         routes = [call["route"] for call in gh_calls]
         self.assertEqual(routes.count("reviews"), len(snapshots))
@@ -414,18 +438,29 @@ class AutomaticReviewWorkflowTest(unittest.TestCase):
         self.assertEqual(routes.count("reviews"), 2)
         self.assertEqual(waits, [["60"]])
 
-    def test_ordinary_review_timeout_is_bounded_to_forty_minutes_and_reports_next_action(self):
+    def test_ordinary_review_timeout_honors_three_cycle_override_and_reports_next_action(self):
         _, _, job = workflow_and_job(self)
-        result, gh_calls, waits = run_workflow_script(run_step(self, job), responses=[[]])
+        result, gh_calls, waits = run_workflow_script(
+            run_step(self, job), poll_cycles=3, responses=[[]]
+        )
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
-        seconds = [int(wait[0]) for wait in waits]
-        self.assertTrue(seconds, "An ordinary ready pull request must be polled")
-        self.assertEqual(set(seconds), {60}, "Review polling must use one-minute intervals")
-        self.assertGreaterEqual(sum(seconds), 39 * 60)
-        self.assertLessEqual(sum(seconds), 40 * 60)
         routes = [call["route"] for call in gh_calls]
-        self.assertLessEqual(routes.count("reviews"), 41)
-        self.assertLessEqual(routes.count("head"), 41)
+        self.assertEqual(routes.count("reviews"), 3)
+        self.assertEqual(routes.count("head"), 3)
+        self.assertEqual(waits, [["60"], ["60"]])
+        assert_action_sentence(self, result.stdout + result.stderr)
+
+    def test_review_poll_cycle_override_cannot_exceed_forty(self):
+        _, _, job = workflow_and_job(self)
+        result, gh_calls, waits = run_workflow_script(
+            run_step(self, job), poll_cycles=41, responses=[[]]
+        )
+
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        routes = [call["route"] for call in gh_calls]
+        self.assertEqual(routes.count("reviews"), 40)
+        self.assertEqual(routes.count("head"), 40)
+        self.assertEqual(waits, [["60"] for _ in range(39)])
         assert_action_sentence(self, result.stdout + result.stderr)
 
     def test_dependabot_without_an_exact_head_review_fails_fast_with_request_instructions(self):
