@@ -378,6 +378,40 @@ class IndexSearchTurnTest(ServerFixture):
         self.assertEqual(result["hits"][0]["concept"]["provenance"]["servedBy"], "index")
         self.assertEqual(stderr, "")
 
+    def test_sessionless_cli_search_retries_after_a_different_release_activates(self):
+        """A failed first page retries against the release activated during that attempt.
+
+        This checks the CLI's no-release contract at the point a stale engine state is observed:
+        it must retry using the currently served release and return that release's indexed result.
+        """
+        replacement_release = "26.07e"
+        replacement = inactive_build(
+            self.local_index,
+            [concept("C9", "Neoplasm after failed attempt", version=replacement_release)],
+        )
+        find_page = SemanticIndex.search_page
+        attempts = []
+
+        def activate_then_fail_once(index, *args, **kwargs):
+            attempts.append(1)
+            if len(attempts) == 1:
+                self.local_index.activate(replacement.build_id)
+                self.evs.release = release(replacement_release)
+                raise IndexStateError("The original search snapshot is no longer active")
+            return find_page(index, *args, **kwargs)
+
+        with patch.object(SemanticIndex, "search_page", activate_then_fail_once):
+            status, result, stderr = self.cli_search_without_release()
+
+        self.assertEqual(status, 0, (result, stderr))
+        self.assertEqual(len(attempts), 2)
+        hit = result["hits"][0]["concept"]
+        self.assertEqual(hit["code"], "C9")
+        self.assertEqual(hit["preferred_name"], "Neoplasm after failed attempt")
+        self.assertEqual(hit["provenance"]["release"]["identifier"], replacement_release)
+        self.assertEqual(hit["provenance"]["servedBy"], "index")
+        self.assertEqual(stderr, "")
+
 
 if __name__ == "__main__":
     unittest.main()

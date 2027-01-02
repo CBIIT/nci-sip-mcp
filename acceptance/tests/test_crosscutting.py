@@ -2,10 +2,12 @@
 content-returning tool whose call is in calls.yaml."""
 
 import base64
+import copy
 import json
 import re
 from collections import Counter
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.parse import parse_qs, unquote, unquote_plus
 
 import pytest
@@ -157,7 +159,39 @@ def test_a_result_is_an_object(tools, pinned, name):
 @pytest.mark.requirement("X-7")
 @pytest.mark.parametrize("name", LIVE_CALLED)
 def test_every_item_carries_its_provenance(tools, pinned, name):
-    original = _checked_provenances(_call(tools, pinned, name), name)
+    result = _call(tools, pinned, name)
+    original = _checked_provenances(result, name)
+    if name == "search_concepts":
+        missing_time_warning = (
+            "The stored retrieval time is missing, blank, or invalid; no time was substituted."
+        )
+        allowed_content = copy.deepcopy(result.content)
+        allowed_item = next(
+            item for path in TOOLS[name]["items"] for item in items_at(allowed_content, path)
+        )
+        allowed_provenance = allowed_item["provenance"]
+        allowed_provenance["source"] = "evs_index"
+        allowed_provenance["servedBy"] = "index"
+        allowed_provenance.pop("retrievedAt", None)
+        allowed_provenance["warnings"] = [missing_time_warning]
+
+        disallowed_content = copy.deepcopy(result.content)
+        disallowed_item = next(
+            item for path in TOOLS[name]["items"] for item in items_at(disallowed_content, path)
+        )
+        disallowed_provenance = disallowed_item["provenance"]
+        disallowed_provenance["source"] = "evs_index"
+        disallowed_provenance["servedBy"] = "index"
+        disallowed_provenance.pop("retrievedAt", None)
+        disallowed_provenance.pop("warnings", None)
+        disallowed_result = SimpleNamespace(is_error=False, content=disallowed_content)
+        with pytest.raises(AssertionError):
+            _checked_provenances(disallowed_result, name)
+
+        allowed_result = SimpleNamespace(is_error=False, content=allowed_content)
+        allowed = _checked_provenances(allowed_result, name)
+        assert allowed[0].get("retrievedAt") is None
+
     correlation = "acceptance-provenance-repeat"
     repeated = _checked_provenances(
         _call(tools, pinned, name, meta={"correlationId": correlation}), name
