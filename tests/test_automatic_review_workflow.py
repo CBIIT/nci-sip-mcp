@@ -58,14 +58,23 @@ def run_step(test, job):
     return scripts[0]
 
 
-def run_workflow_script(script, *, draft=False, dependabot=False, responses=None, gh_fails=False):
+def run_workflow_script(
+    script,
+    *,
+    draft=False,
+    event_head=HEAD,
+    live_head=HEAD,
+    dependabot=False,
+    responses=None,
+    gh_fails=False,
+):
     with tempfile.TemporaryDirectory() as temporary:
         temp = Path(temporary)
         binary = temp / "bin"
         binary.mkdir()
         gh_log = temp / "gh.jsonl"
         sleep_log = temp / "sleep.jsonl"
-        counter = temp / "gh-count"
+        counter = temp / "gh-counts.json"
         event_path = temp / "event.json"
         output_path = temp / "output"
         event_path.write_text(
@@ -74,7 +83,7 @@ def run_workflow_script(script, *, draft=False, dependabot=False, responses=None
                     "pull_request": {
                         "number": 42,
                         "draft": draft,
-                        "head": {"sha": HEAD},
+                        "head": {"sha": event_head},
                         "user": {"login": "dependabot[bot]" if dependabot else "contributor"},
                     }
                 }
@@ -84,17 +93,32 @@ def run_workflow_script(script, *, draft=False, dependabot=False, responses=None
         (binary / "gh").write_text(
             "#!/usr/bin/env python3\n"
             "import json, os, pathlib, sys\n"
+            "arguments = sys.argv[1:]\n"
+            "base = 'repos/' + os.environ['GITHUB_REPOSITORY'] + '/pulls/42'\n"
+            "pull_paths = [arg.partition('?')[0].strip('/') for arg in arguments if base in arg]\n"
+            "if any(path.endswith('/reviews') for path in pull_paths):\n"
+            "    route = 'reviews'\n"
+            "elif any(path.endswith('/pulls/42') for path in pull_paths):\n"
+            "    route = 'head'\n"
+            "else:\n"
+            "    print('unexpected PR API read', file=sys.stderr)\n"
+            "    raise SystemExit(2)\n"
             "log = pathlib.Path(os.environ['GH_LOG'])\n"
-            "counter = pathlib.Path(os.environ['GH_COUNT'])\n"
-            "index = int(counter.read_text()) if counter.exists() else 0\n"
             "with log.open('a', encoding='utf-8') as stream:\n"
-            "    stream.write(json.dumps(sys.argv[1:]) + '\\n')\n"
-            "counter.write_text(str(index + 1))\n"
+            "    stream.write(json.dumps({'route': route, 'arguments': arguments}) + '\\n')\n"
+            "counter = pathlib.Path(os.environ['GH_COUNT'])\n"
+            "counts = json.loads(counter.read_text()) if counter.exists() else {}\n"
+            "index = counts.get(route, 0)\n"
+            "counts[route] = index + 1\n"
+            "counter.write_text(json.dumps(counts))\n"
             "if os.environ.get('GH_FAIL') == '1':\n"
             "    print('simulated GitHub API read failure', file=sys.stderr)\n"
             "    raise SystemExit(1)\n"
-            "responses = json.loads(os.environ['GH_RESPONSES'])\n"
-            "print(json.dumps(responses[min(index, len(responses) - 1)]))\n",
+            "if route == 'head':\n"
+            "    print(json.dumps({'head': {'sha': os.environ['GH_LIVE_HEAD']}}))\n"
+            "else:\n"
+            "    responses = json.loads(os.environ['GH_RESPONSES'])\n"
+            "    print(json.dumps(responses[min(index, len(responses) - 1)]))\n",
             encoding="utf-8",
         )
         (binary / "sleep").write_text(
@@ -112,7 +136,8 @@ def run_workflow_script(script, *, draft=False, dependabot=False, responses=None
                 "PATH": f"{binary}{os.pathsep}{environment['PATH']}",
                 "GH_LOG": str(gh_log),
                 "GH_COUNT": str(counter),
-                "GH_RESPONSES": json.dumps(responses or [[]]),
+                "GH_RESPONSES": json.dumps(responses if responses is not None else [[]]),
+                "GH_LIVE_HEAD": live_head,
                 "GH_FAIL": "1" if gh_fails else "0",
                 "SLEEP_LOG": str(sleep_log),
                 "GITHUB_EVENT_PATH": str(event_path),
@@ -168,15 +193,7 @@ class AutomaticReviewWorkflowTest(unittest.TestCase):
             r"^[a-z0-9-]+-\$\{\{ github\.event\.pull_request\.number \}\}$",
         )
         self.assertIs(concurrency["cancel-in-progress"], True)
-        self.assertIn(
-            job.get("if"),
-            {
-                "!github.event.pull_request.draft",
-                "github.event.pull_request.draft == false",
-                "${{ !github.event.pull_request.draft }}",
-                "${{ github.event.pull_request.draft == false }}",
-            },
-        )
+        self.assertEqual(job.get("if"), "github.event.pull_request.draft == false")
         checkouts = [
             step.get("uses", "")
             for candidate in workflow["jobs"].values()
@@ -208,12 +225,28 @@ class AutomaticReviewWorkflowTest(unittest.TestCase):
         ]
         result, gh_calls, waits = run_workflow_script(script, responses=snapshots)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        routes = [call["route"] for call in gh_calls]
         self.assertEqual(
-            len(gh_calls),
+            routes.count("reviews"),
             5,
             "Stale, non-Copilot, and refusal reviews must not finish the check",
         )
+        self.assertEqual(routes.count("head"), 5, "The live PR head must be read for every poll")
         self.assertEqual(waits, [["60"], ["60"], ["60"], ["60"]])
+
+    def test_old_event_head_review_does_not_pass_against_the_new_live_pr_head(self):
+        _, _, job = workflow_and_job(self)
+        result, gh_calls, waits = run_workflow_script(
+            run_step(self, job),
+            event_head="event-head-sha",
+            live_head=HEAD,
+            responses=[[review("event-head-sha")], [review(HEAD)]],
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        routes = [call["route"] for call in gh_calls]
+        self.assertEqual(routes.count("head"), 2)
+        self.assertEqual(routes.count("reviews"), 2)
+        self.assertEqual(waits, [["60"]])
 
     def test_ordinary_review_timeout_is_bounded_to_forty_minutes_and_reports_next_action(self):
         _, _, job = workflow_and_job(self)
@@ -224,7 +257,9 @@ class AutomaticReviewWorkflowTest(unittest.TestCase):
         self.assertEqual(set(seconds), {60}, "Review polling must use one-minute intervals")
         self.assertGreaterEqual(sum(seconds), 39 * 60)
         self.assertLessEqual(sum(seconds), 40 * 60)
-        self.assertLessEqual(len(gh_calls), 41)
+        routes = [call["route"] for call in gh_calls]
+        self.assertLessEqual(routes.count("reviews"), 41)
+        self.assertLessEqual(routes.count("head"), 41)
         assert_action_sentence(self, result.stdout + result.stderr)
 
     def test_dependabot_without_an_exact_head_review_fails_fast_with_request_instructions(self):
@@ -235,7 +270,9 @@ class AutomaticReviewWorkflowTest(unittest.TestCase):
             responses=[[review("previous-head-sha")]],
         )
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(len(gh_calls), 1)
+        routes = [call["route"] for call in gh_calls]
+        self.assertEqual(routes.count("reviews"), 1)
+        self.assertEqual(routes.count("head"), 1)
         self.assertEqual(
             waits, [], "Dependabot must not wait for a review that cannot be requested"
         )
@@ -249,7 +286,9 @@ class AutomaticReviewWorkflowTest(unittest.TestCase):
             run_step(self, job), dependabot=True, responses=[[review(HEAD)]]
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(len(gh_calls), 1)
+        routes = [call["route"] for call in gh_calls]
+        self.assertEqual(routes.count("reviews"), 1)
+        self.assertEqual(routes.count("head"), 1)
         self.assertEqual(waits, [])
 
     def test_github_read_failure_fails_with_a_next_action_instead_of_clean_success(self):
