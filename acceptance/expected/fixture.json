@@ -840,6 +840,8 @@
   "tests/test_crosscutting.py::test_no_upstream_request_is_repeated_within_a_call[resolve_retired_code]": "passed",
   "tests/test_crosscutting.py::test_no_upstream_request_is_repeated_within_a_call[resolve_stored_value]": "passed",
   "tests/test_crosscutting.py::test_no_upstream_request_is_repeated_within_a_call[search_concepts]": "passed",
+  "tests/test_crosscutting.py::test_semantic_and_hybrid_results_have_usable_retrieval_times[hybrid]": "passed",
+  "tests/test_crosscutting.py::test_semantic_and_hybrid_results_have_usable_retrieval_times[semantic]": "passed",
   "tests/test_crosscutting.py::test_the_cadsr_credential_reaches_the_platform_and_nothing_the_server_returns_or_logs[match_data_elements]": "passed",
   "tests/test_crosscutting.py::test_the_licence_key_reaches_the_platform_and_nothing_the_server_returns_or_logs": "passed",
   "tests/test_crosscutting.py::test_what_the_platform_says_of_an_item_s_origin_is_passed_through[expand_value_set]": "passed",
