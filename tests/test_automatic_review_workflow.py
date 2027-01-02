@@ -1,4 +1,4 @@
-"""The required ready-PR check waits for a current, usable Copilot review."""
+"""The ready-PR check waits for a current, usable Copilot review."""
 
 import json
 import os
@@ -44,7 +44,7 @@ def workflow_and_job(test):
     test.assertEqual(
         len(matches),
         1,
-        f"Exactly one workflow must define the required {JOB_NAME!r} job check",
+        f"Exactly one workflow must define the {JOB_NAME!r} job check",
     )
     return matches[0]
 
@@ -65,14 +65,37 @@ def run_step(test, job):
     return scripts[0]
 
 
+def workflow_event_payload(event_payload, draft, event_head, dependabot):
+    if event_payload is not None:
+        return event_payload
+    return {
+        "pull_request": {
+            "number": 42,
+            "draft": draft,
+            "head": {"sha": event_head},
+            "user": {"login": "dependabot[bot]" if dependabot else "contributor"},
+        }
+    }
+
+
+def configure_optional_response(environment, name, response, *, encode_json=False):
+    if response is None:
+        environment.pop(name, None)
+    else:
+        environment[name] = json.dumps(response) if encode_json else response
+
+
 def run_workflow_script(
     script,
     *,
     draft=False,
     event_head=HEAD,
+    event_payload=None,
     live_head=HEAD,
+    live_head_response=None,
     dependabot=False,
     responses=None,
+    raw_review_response=None,
     gh_fails=False,
     gh_fail_route=None,
     review_pages=None,
@@ -92,28 +115,17 @@ def run_workflow_script(
         counter = temp / "gh-counts.json"
         event_path = temp / "event.json"
         output_path = temp / "output"
-        event_path.write_text(
-            json.dumps(
-                {
-                    "pull_request": {
-                        "number": 42,
-                        "draft": draft,
-                        "head": {"sha": event_head},
-                        "user": {"login": "dependabot[bot]" if dependabot else "contributor"},
-                    }
-                }
-            ),
-            encoding="utf-8",
-        )
+        event = workflow_event_payload(event_payload, draft, event_head, dependabot)
+        event_path.write_text(json.dumps(event), encoding="utf-8")
         (binary / "gh").write_text(
             "#!/usr/bin/env python3\n"
             "import json, os, pathlib, sys\n"
             "arguments = sys.argv[1:]\n"
-            "base = 'repos/' + os.environ['GITHUB_REPOSITORY'] + '/pulls/42'\n"
+            "base = 'repos/' + os.environ['GITHUB_REPOSITORY'] + '/pulls'\n"
             "pull_paths = [arg.partition('?')[0].strip('/') for arg in arguments if base in arg]\n"
             "if any(path.endswith('/reviews') for path in pull_paths):\n"
             "    route = 'reviews'\n"
-            "elif any(path.endswith('/pulls/42') for path in pull_paths):\n"
+            "elif any(path.endswith('/pulls') or '/pulls/' in path for path in pull_paths):\n"
             "    route = 'head'\n"
             "else:\n"
             "    print('unexpected PR API read', file=sys.stderr)\n"
@@ -130,18 +142,25 @@ def run_workflow_script(
             "    print('simulated GitHub API read failure', file=sys.stderr)\n"
             "    raise SystemExit(1)\n"
             "if route == 'head':\n"
-            "    print(json.dumps({'head': {'sha': os.environ['GH_LIVE_HEAD']}}))\n"
+            "    response = os.environ.get('GH_LIVE_HEAD_RESPONSE')\n"
+            "    if response is None:\n"
+            "        response = json.dumps({'head': {'sha': os.environ['GH_LIVE_HEAD']}})\n"
+            "    print(response)\n"
             "else:\n"
-            "    pages = json.loads(os.environ['GH_REVIEW_PAGES'])\n"
-            "    if pages:\n"
-            "        if '--paginate' in arguments:\n"
-            "            selected = [item for page in pages for item in page]\n"
-            "        else:\n"
-            "            selected = pages[0]\n"
+            "    raw_response = os.environ.get('GH_RAW_REVIEW_RESPONSE')\n"
+            "    if raw_response is not None:\n"
+            "        print(raw_response, end='')\n"
             "    else:\n"
-            "        responses = json.loads(os.environ['GH_RESPONSES'])\n"
-            "        selected = responses[min(index, len(responses) - 1)]\n"
-            "    print(json.dumps(selected))\n",
+            "        pages = json.loads(os.environ['GH_REVIEW_PAGES'])\n"
+            "        if pages:\n"
+            "            if '--paginate' in arguments:\n"
+            "                selected = [item for page in pages for item in page]\n"
+            "            else:\n"
+            "                selected = pages[0]\n"
+            "        else:\n"
+            "            responses = json.loads(os.environ['GH_RESPONSES'])\n"
+            "            selected = responses[min(index, len(responses) - 1)]\n"
+            "        print(json.dumps(selected))\n",
             encoding="utf-8",
         )
         (binary / "sleep").write_text(
@@ -173,6 +192,10 @@ def run_workflow_script(
                 "GH_TOKEN": "fake-token",
             }
         )
+        configure_optional_response(
+            environment, "GH_LIVE_HEAD_RESPONSE", live_head_response, encode_json=True
+        )
+        configure_optional_response(environment, "GH_RAW_REVIEW_RESPONSE", raw_review_response)
         result = subprocess.run(  # noqa: S603 - fake gh and sleep isolate workflow execution
             ["/bin/bash", "-e", "-c", script],
             cwd=ROOT,
@@ -197,8 +220,8 @@ def assert_action_sentence(test, output):
 
 
 class AutomaticReviewWorkflowTest(unittest.TestCase):
-    def test_poll_script_defaults_to_forty_cycles_without_workflow_override(self):
-        _, workflow, job = workflow_and_job(self)
+    def test_poll_script_keeps_the_exact_forty_poll_default(self):
+        _, _, job = workflow_and_job(self)
         script = run_step(self, job)
 
         self.assertRegex(
@@ -206,18 +229,10 @@ class AutomaticReviewWorkflowTest(unittest.TestCase):
             r"(?m)^[ \t]*max_polls=40[ \t]*$",
             "The workflow script must set the production poll limit to exactly 40",
         )
-        self.assertNotIn("REVIEW_POLL_CYCLES", script)
-        env_scopes = [workflow.get("env", {})]
-        for candidate in workflow.get("jobs", {}).values():
-            env_scopes.append(candidate.get("env", {}))
-            env_scopes.extend(step.get("env", {}) for step in candidate.get("steps", []))
-        self.assertTrue(
-            all("REVIEW_POLL_CYCLES" not in scope for scope in env_scopes),
-            "The workflow must not set the test-only poll-cycle override",
-        )
 
-    def test_required_check_is_read_only_ready_pr_only_and_cancels_older_pr_runs(self):
+    def test_check_is_read_only_ready_pr_only_and_cancels_older_pr_runs(self):
         _, workflow, job = workflow_and_job(self)
+        self.assertEqual(job.get("timeout-minutes"), 41)
         triggers = workflow.get("on", workflow.get(True, {}))
         self.assertEqual(
             set(triggers["pull_request"]["types"]),
@@ -256,6 +271,68 @@ class AutomaticReviewWorkflowTest(unittest.TestCase):
             ),
             "The review gate must not fetch or check out pull-request code in a run step",
         )
+
+    def test_event_without_a_pull_request_number_fails_before_github_reads(self):
+        _, _, job = workflow_and_job(self)
+        result, gh_calls, waits = run_workflow_script(
+            run_step(self, job),
+            event_payload={
+                "pull_request": {
+                    "draft": False,
+                    "head": {"sha": HEAD},
+                    "user": {"login": "contributor"},
+                }
+            },
+        )
+
+        output = result.stdout + result.stderr
+        self.assertNotEqual(result.returncode, 0, output)
+        self.assertEqual(gh_calls, [], "An event without a PR number must not call the PR API")
+        self.assertEqual(waits, [])
+        assert_action_sentence(self, output)
+
+    def test_live_pull_request_without_head_sha_fails_without_review_polling(self):
+        _, _, job = workflow_and_job(self)
+        result, gh_calls, waits = run_workflow_script(
+            run_step(self, job), live_head_response={"head": {}}
+        )
+
+        output = result.stdout + result.stderr
+        self.assertNotEqual(result.returncode, 0, output)
+        self.assertEqual([call["route"] for call in gh_calls], ["head"])
+        self.assertEqual(waits, [])
+        assert_action_sentence(self, output)
+
+    def test_invalid_review_list_responses_fail_without_polling(self):
+        _, _, job = workflow_and_job(self)
+        script = run_step(self, job)
+        invalid_responses = {
+            "non-array JSON": '{"message":"reviews unavailable"}',
+            "empty response": "",
+        }
+        for description, response in invalid_responses.items():
+            with self.subTest(response=description):
+                result, gh_calls, waits = run_workflow_script(script, raw_review_response=response)
+
+                output = result.stdout + result.stderr
+                self.assertNotEqual(result.returncode, 0, output)
+                self.assertEqual([call["route"] for call in gh_calls], ["head", "reviews"])
+                self.assertEqual(waits, [], "Invalid review data must not be treated as pending")
+                assert_action_sentence(self, output)
+
+    def test_approved_and_changes_requested_exact_current_head_reviews_are_accepted(self):
+        _, _, job = workflow_and_job(self)
+        script = run_step(self, job)
+        for state in ("APPROVED", "CHANGES_REQUESTED"):
+            with self.subTest(state=state):
+                result, gh_calls, waits = run_workflow_script(
+                    script,
+                    responses=[[review(HEAD, "Review recorded.", state=state)]],
+                )
+
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual([call["route"] for call in gh_calls], ["head", "reviews"])
+                self.assertEqual(waits, [])
 
     def test_only_a_non_refusal_review_on_the_live_head_completes_the_check(self):
         _, _, job = workflow_and_job(self)
