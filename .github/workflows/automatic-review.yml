@@ -40,7 +40,7 @@ jobs:
           pr_endpoint="repos/$GITHUB_REPOSITORY/pulls/$pr_number"
           reviews_endpoint="$pr_endpoint/reviews"
           reviewer='copilot-pull-request-reviewer[bot]'
-          refusal_pattern='\A[[:space:]]*(?:<!--.*?-->[[:space:]]*)*(?:error:|(?:(copilot|i)[[:space:]]+)(?:encountered an error|wasn.t able to review|was not able to review|was unable to review|unable to (?:review|complete)|couldn.t (?:review|complete)|could not (?:review|complete)|cannot (?:review|complete)|can.t (?:review|complete)|failed to (?:review|complete)|review failed|review (?:was )?(?:refused|declined)|refusal to review))'
+          refusal_pattern='\A[[:space:]]*(?:<!--(?:(?!-->).)*-->[[:space:]]*)*(?:error:|(?:(copilot|i)[[:space:]]+)(?:encountered an error|wasn.t able to review|was not able to review|was unable to review|unable to (?:review|complete)|couldn.t (?:review|complete)|could not (?:review|complete)|cannot (?:review|complete)|can.t (?:review|complete)|failed to (?:review|complete)|review failed|review (?:was )?(?:refused|declined)|refusal to review))'
           max_polls=40
           if [[ "$author" == 'dependabot[bot]' ]]; then
             max_polls=1
@@ -72,7 +72,7 @@ jobs:
                 | if . == null then false
                   else
                     (.state == "APPROVED" or .state == "COMMENTED" or .state == "CHANGES_REQUESTED")
-                    and ((.body | test($refusal; "is")) | not)
+                    and ((.body | test($refusal; "ip")) | not)
                   end
               ' <<<"$reviews" 2>/dev/null) ||
               fail 'GitHub returned unusable review data; check the API response and rerun.'
